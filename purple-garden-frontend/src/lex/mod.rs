@@ -127,6 +127,7 @@ impl<'l> Lexer<'l> {
         self.diagnostics
     }
 
+    #[inline(always)]
     pub fn one(&mut self) -> Token<'l> {
         loop {
             self.skip_whitespace();
