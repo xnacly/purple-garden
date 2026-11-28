@@ -2,16 +2,16 @@ use std::{
     alloc::{Allocator, Global},
     collections::HashMap,
     fmt::Display,
-    hash::RandomState,
 };
 
 use purple_garden_allocators::bump::Arena;
 
 use purple_garden_frontend::{ast::Ast, diagnostic::Diagnostic, typemap::TypeMap};
 use purple_garden_ir::ptype::Type;
+use purple_garden_shared::hash::FxBuildHasher;
 
 /// A std [`HashMap`] whose table lives in `A`.
-pub type Map<K, V, A> = HashMap<K, V, RandomState, A>;
+pub type Map<K, V, A> = HashMap<K, V, FxBuildHasher, A>;
 
 #[derive(Debug, Clone, Copy)]
 pub struct FunctionType<'t> {

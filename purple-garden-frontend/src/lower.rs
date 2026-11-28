@@ -5,11 +5,10 @@
 use std::{
     alloc::{Allocator, Global, Layout},
     collections::HashMap,
-    hash::RandomState,
     num,
 };
 
-type Map<K, V, S> = HashMap<K, V, RandomState, S>;
+type Map<K, V, S> = HashMap<K, V, FxBuildHasher, S>;
 
 use crate::typemap::TypeMap;
 use crate::{
@@ -21,6 +20,7 @@ use purple_garden_ir::{
     BinOp, Block, Const, EMPTY_PARAMS, Func, Id, Instr, ParamsId, Terminator, TypeId, ptype,
 };
 use purple_garden_runtime::Pkg;
+use purple_garden_shared::hash::FxBuildHasher;
 use purple_garden_std as pstd;
 
 #[derive(Default)]
@@ -60,7 +60,7 @@ impl<S: Allocator + Clone, I: Allocator + Clone> LowerCtx<'_, S, I> {
             func: Func::new_in("", Id(0), [], None, ir),
             block: Id::default(),
             id_store: IdStore::default(),
-            env: Map::new_in(scratch.clone()),
+            env: Map::with_hasher_in(FxBuildHasher::default(), scratch.clone()),
             scopes: Vec::new_in(scratch),
         }
     }
@@ -112,10 +112,10 @@ impl<S: Allocator + Clone> Lower<'_, Global, S> {
             functions: Vec::new(),
             root_nodes: 0,
             ir: Global,
-            func_name_to_id: Map::new_in(scratch.clone()),
+            func_name_to_id: Map::with_hasher_in(FxBuildHasher::default(), scratch.clone()),
             types: TypeMap::default(),
-            packages: Map::new_in(scratch.clone()),
-            pkg_cache: Map::new_in(scratch.clone()),
+            packages: Map::with_hasher_in(FxBuildHasher::default(), scratch.clone()),
+            pkg_cache: Map::with_hasher_in(FxBuildHasher::default(), scratch.clone()),
             libs: Vec::new(),
             stdlib: pstd::STD,
             scratch,
@@ -903,7 +903,8 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
 
                     // group specialisations under their group name, mirroring
                     // the typechecker's registration.
-                    let mut fns: Overloads<'lower, S> = Map::new_in(self.scratch.clone());
+                    let mut fns: Overloads<'lower, S> =
+                        Map::with_hasher_in(FxBuildHasher::default(), self.scratch.clone());
                     for f in pkg.fns {
                         fns.entry(f.group_name())
                             .or_insert_with(|| Vec::new_in(self.scratch.clone()))

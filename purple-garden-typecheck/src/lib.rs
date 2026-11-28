@@ -16,6 +16,7 @@ use purple_garden_frontend::{
 };
 use purple_garden_ir::ptype::{Field, Type};
 use purple_garden_runtime::Pkg;
+use purple_garden_shared::hash::FxBuildHasher;
 use purple_garden_std as pstd;
 
 pub use typedefs::FunctionType;
@@ -58,9 +59,9 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
             map: TypeMap::with_slots_in(ast.values + 1, arena),
             void: ast.values,
             env: Vec::new_in(scratch),
-            functions: Map::new_in(arena),
-            packages: Map::new_in(scratch),
-            pkg_cache: Map::new_in(scratch),
+            functions: Map::with_hasher_in(FxBuildHasher::default(), arena),
+            packages: Map::with_hasher_in(FxBuildHasher::default(), scratch),
+            pkg_cache: Map::with_hasher_in(FxBuildHasher::default(), scratch),
             libs: Vec::new(),
             stdlib: pstd::STD,
             diagnostics: Vec::new(),
@@ -68,7 +69,8 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
             scratch,
         };
         s.map.insert(s.void, Type::Void);
-        s.env.push(Map::new_in(scratch));
+        s.env
+            .push(Map::with_hasher_in(FxBuildHasher::default(), scratch));
         s
     }
 
@@ -120,7 +122,8 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
 
     fn register_pkg(&mut self, pkg: &'t Pkg) {
         let scratch = self.scratch;
-        let mut registered: Overloads<'a, 't, S> = Map::new_in(scratch);
+        let mut registered: Overloads<'a, 't, S> =
+            Map::with_hasher_in(FxBuildHasher::default(), scratch);
         for f in pkg.fns {
             debug_assert!(
                 !(f.with_slots && f.specialises.is_some()),
@@ -156,7 +159,8 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
         let pkg_name = name.text(self.ast.src);
 
         let scratch = self.scratch;
-        let mut registered: Overloads<'a, 't, S> = Map::new_in(scratch);
+        let mut registered: Overloads<'a, 't, S> =
+            Map::with_hasher_in(FxBuildHasher::default(), scratch);
         for fun in *fns {
             let lex::Type::Ident = fun.name.t else {
                 unreachable!();
@@ -428,7 +432,8 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
     }
 
     fn block_type(&mut self, nodes: &[NodeId]) -> TcType {
-        self.env.push(Map::new_in(self.scratch));
+        self.env
+            .push(Map::with_hasher_in(FxBuildHasher::default(), self.scratch));
         let mut last_type = TcType::Known(self.void);
         for &node in nodes {
             last_type = self.node(node);
@@ -629,7 +634,7 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
             };
         }
 
-        let mut slot_to_type_bindings = Map::new_in(scratch);
+        let mut slot_to_type_bindings = Map::with_hasher_in(FxBuildHasher::default(), scratch);
 
         for (i, &provided_node) in args.iter().enumerate() {
             let Some(provided_type) = map
@@ -898,7 +903,8 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
                 }
 
                 let prev_env = std::mem::replace(&mut self.env, Vec::new_in(self.scratch));
-                self.env.push(Map::new_in(self.scratch));
+                self.env
+                    .push(Map::with_hasher_in(FxBuildHasher::default(), self.scratch));
                 let mut typed_arguments = Vec::with_capacity_in(args.len(), self.scratch);
                 for (i, (arg_name, arg_type)) in args.iter().enumerate() {
                     let lex::Token {
