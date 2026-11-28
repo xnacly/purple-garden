@@ -26,15 +26,17 @@ impl<'src> DefinitionCollector<'src> {
                 Node::Fn { name, .. } => {
                     collector
                         .functions
-                        .insert(name.t.as_str(), token_span(name));
+                        .insert(name.text(ast.src), token_span(name));
                 }
                 Node::Import { pkgs, .. } => {
                     for pkg in *pkgs {
-                        collector.imports.insert(pkg.t.as_str(), token_span(pkg));
+                        collector.imports.insert(pkg.text(ast.src), token_span(pkg));
                     }
                 }
                 Node::Extern { name, .. } => {
-                    collector.imports.insert(name.t.as_str(), token_span(name));
+                    collector
+                        .imports
+                        .insert(name.text(ast.src), token_span(name));
                 }
                 _ => {}
             }
@@ -54,7 +56,7 @@ impl<'src> DefinitionCollector<'src> {
                 }
             }
             Node::Atom { .. } => {}
-            Node::Ident { name, .. } => self.ident(name),
+            Node::Ident { name, .. } => self.ident(ast, name),
             Node::Bin { lhs, rhs, .. } => {
                 self.node(ast, *lhs);
                 self.node(ast, *rhs);
@@ -67,7 +69,7 @@ impl<'src> DefinitionCollector<'src> {
             }
             Node::Let { name, rhs, .. } => {
                 self.node(ast, *rhs);
-                self.insert_local(name);
+                self.insert_local(ast, name);
             }
             Node::Fn {
                 name, args, body, ..
@@ -75,7 +77,7 @@ impl<'src> DefinitionCollector<'src> {
                 self.add_definition(name, token_span(name));
                 self.scopes.push(HashMap::new());
                 for (arg, _) in *args {
-                    self.insert_local(arg);
+                    self.insert_local(ast, arg);
                 }
                 for &node in *body {
                     self.node(ast, node);
@@ -120,8 +122,8 @@ impl<'src> DefinitionCollector<'src> {
         }
     }
 
-    fn ident(&mut self, token: &Token<'src>) {
-        let name = token.t.as_str();
+    fn ident(&mut self, ast: &Ast<'src, '_>, token: &Token<'src>) {
+        let name = token.text(ast.src);
         if let Some(definition) = self
             .lookup_local(name)
             .or_else(|| self.functions.get(name).copied())
@@ -131,12 +133,12 @@ impl<'src> DefinitionCollector<'src> {
         }
     }
 
-    fn insert_local(&mut self, token: &Token<'src>) {
+    fn insert_local(&mut self, ast: &Ast<'src, '_>, token: &Token<'src>) {
         let span = token_span(token);
         self.scopes
             .last_mut()
             .expect("definition collector has a scope")
-            .insert(token.t.as_str(), span);
+            .insert(token.text(ast.src), span);
         self.add_definition(token, span);
     }
 

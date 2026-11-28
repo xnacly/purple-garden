@@ -288,7 +288,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
         lhs: NodeId,
         rhs: NodeId,
     ) -> Result<Option<Id>, Diagnostic> {
-        let span = op.start as u32;
+        let span = op.start;
         let and = op.t == Type::Ampersand;
         let Some(lhs) = self.lower_node(ast, lhs)? else {
             unreachable!()
@@ -372,13 +372,14 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
             };
 
             for (tok, value) in *fields {
-                let lex::Type::Ident(name) = tok.t else {
+                let lex::Type::Ident = tok.t else {
                     unreachable!();
                 };
+                let name = tok.text(ast.src);
                 let field_offset =
                     offset + ty.field_offset(name).expect("record field was typechecked") as u32;
                 let field_ty = self.types.get(ast.value_id(*value)).cloned().unwrap();
-                self.lower_node_into(ast, *value, &field_ty, base, field_offset, tok.start as u32)?;
+                self.lower_node_into(ast, *value, &field_ty, base, field_offset, tok.start)?;
             }
 
             return Ok(());
@@ -426,22 +427,24 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
         let node = ast.node(node_id);
         Ok(match node {
             Node::Atom { raw, .. } => {
-                let value = match raw.t {
-                    Type::S(str) => Const::from(str),
-                    Type::D(doub) => Const::Double(
-                        doub.parse::<f64>()
-                            .map_err(|e: num::ParseFloatError| {
-                                Diagnostic::at_token(e.to_string(), raw)
-                            })?
-                            .to_bits(),
-                    ),
-                    Type::I(int) => Const::Int(int.parse().map_err(|e: num::ParseIntError| {
-                        Diagnostic::at_token(e.to_string(), raw)
-                    })?),
-                    Type::True => Const::True,
-                    Type::False => Const::False,
-                    _ => unreachable!(),
-                };
+                let value =
+                    match raw.t {
+                        Type::S => Const::from(raw.text(ast.src)),
+                        Type::D => Const::Double(
+                            raw.text(ast.src)
+                                .parse::<f64>()
+                                .map_err(|e: num::ParseFloatError| {
+                                    Diagnostic::at_token(e.to_string(), raw)
+                                })?
+                                .to_bits(),
+                        ),
+                        Type::I => Const::Int(raw.text(ast.src).parse().map_err(
+                            |e: num::ParseIntError| Diagnostic::at_token(e.to_string(), raw),
+                        )?),
+                        Type::True => Const::True,
+                        Type::False => Const::False,
+                        _ => unreachable!(),
+                    };
 
                 let id = self.ctx.id_store.new_value();
                 self.emit(Instr::LoadConst {
@@ -450,15 +453,14 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                         ty: value.clone().into(),
                     },
                     value,
-                    span: raw.start as u32,
+                    span: raw.start,
                 });
 
                 Some(id)
             }
             Node::Ident { name, .. } => {
-                let Type::Ident(i) = name.t else {
-                    unreachable!()
-                };
+                let Type::Ident = name.t else { unreachable!() };
+                let i = name.text(ast.src);
                 if let Some(id) = self.ctx.env.get(i) {
                     Some(*id)
                 } else {
@@ -478,19 +480,20 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     unreachable!();
                 };
 
-                let lex::Type::Ident(field_name) = name.t else {
+                let lex::Type::Ident = name.t else {
                     unreachable!();
                 };
+                let field_name = name.text(ast.src);
                 let offset = target_type
                     .field_offset(field_name)
                     .expect("record field was typechecked") as u32;
 
-                Some(self.field(ty, base, offset, name.start as u32))
+                Some(self.field(ty, base, offset, name.start))
             }
             Node::Index {
                 src, target, index, ..
             } => {
-                let span = src.start as u32;
+                let span = src.start;
                 let ptype::Type::Array(element) =
                     self.types.get(ast.value_id(*target)).cloned().unwrap()
                 else {
@@ -516,7 +519,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     return self.lower_short_circuit(ast, op, *lhs, *rhs);
                 }
                 let src_type = self.types.get(ast.value_id(*lhs)).cloned().unwrap();
-                let span = op.start as u32;
+                let span = op.start;
 
                 let Some(lhs) = self.lower_node(ast, *lhs)? else {
                     unreachable!()
@@ -612,7 +615,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
             }
             Node::Unary { op, rhs, .. } => {
                 let inner_ty = self.types.get(ast.value_id(*rhs)).cloned().unwrap();
-                let span = op.start as u32;
+                let span = op.start;
                 let Some(rhs_id) = self.lower_node(ast, *rhs)? else {
                     unreachable!()
                 };
@@ -652,9 +655,8 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 }
             }
             Node::Let { name, rhs, .. } => {
-                let Type::Ident(i) = name.t else {
-                    unreachable!()
-                };
+                let Type::Ident = name.t else { unreachable!() };
+                let i = name.text(ast.src);
                 if let Some(id) = self.lower_node(ast, *rhs)? {
                     self.ctx.env.insert(i, id);
                 } else {
@@ -678,9 +680,8 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 );
 
                 let id = Id(self.functions.len() as u32 + 1);
-                let Type::Ident(ident_name) = name.t else {
-                    unreachable!()
-                };
+                let Type::Ident = name.t else { unreachable!() };
+                let ident_name = name.text(ast.src);
 
                 let ret = if let TypeExpr::Atom(Token { t: Type::Void, .. }) = ast.ty(*return_type)
                 {
@@ -696,9 +697,10 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 let fn_value_id = ast.value_id(node_id);
                 func_params.extend(args.iter().enumerate().map(|(i, (token, _))| {
                     let id = self.ctx.id_store.new_value();
-                    let Type::Ident(ident) = token.t else {
+                    let Type::Ident = token.t else {
                         unreachable!();
                     };
+                    let ident = token.text(ast.src);
                     self.ctx.env.insert(ident, id);
                     TypeId {
                         id,
@@ -706,7 +708,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     }
                 }));
                 let mut func = Func::new_in(ident_name, id, func_params, ret, self.ir.clone())
-                    .with_span(name.start as u32);
+                    .with_span(name.start);
                 // At most one block per two nodes. Small functions have one or two blocks, the
                 // estimate would only overshoot for them.
                 if self.root_nodes > 16 {
@@ -731,7 +733,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     last = self.lower_node(ast, node)?;
                 }
 
-                let ret_span = name.start as u32;
+                let ret_span = name.start;
                 if self.ctx.func.ret.is_some() {
                     self.block_mut(self.ctx.block).term = Some(Terminator::Return {
                         value: last,
@@ -771,8 +773,8 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     Node::Field { target, name, .. } => {
                         let Node::Ident {
                             name:
-                                lex::Token {
-                                    t: lex::Type::Ident(pkg_name),
+                                pkg_tok @ lex::Token {
+                                    t: lex::Type::Ident,
                                     ..
                                 },
                             ..
@@ -780,14 +782,16 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                         else {
                             unreachable!();
                         };
+                        let pkg_name = pkg_tok.text(ast.src);
 
                         let lex::Token {
-                            t: lex::Type::Ident(inner_name),
+                            t: lex::Type::Ident,
                             ..
                         } = name
                         else {
                             unreachable!();
                         };
+                        let inner_name = name.text(ast.src);
 
                         // both unwrappable because the typechecker makes sure everything is fine
                         let candidates = &self.packages.get(pkg_name).unwrap().1[inner_name];
@@ -817,7 +821,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                             .get(*id)
                             .cloned()
                             .expect("typechecker should have typed the call");
-                        let span = name.start as u32;
+                        let span = name.start;
                         match fun.intrinsic {
                             Some(purple_garden_ir::Intrinsic::Bin(op)) => {
                                 self.emit(Instr::Bin {
@@ -851,12 +855,13 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     // user defined function
                     Node::Ident { name, .. } => {
                         let crate::lex::Token {
-                            t: crate::lex::Type::Ident(inner_name),
+                            t: crate::lex::Type::Ident,
                             ..
                         } = name
                         else {
                             unreachable!();
                         };
+                        let inner_name = name.text(ast.src);
 
                         let Some((target_id, ret)) = self.func_name_to_id.get(inner_name).cloned()
                         else {
@@ -872,7 +877,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                             dst,
                             func: target_id,
                             args,
-                            span: name.start as u32,
+                            span: name.start,
                         });
                     }
                     _ => unreachable!(),
@@ -882,12 +887,10 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
             }
             Node::Import { pkgs, .. } => {
                 for pkg_tok in *pkgs {
-                    let Token {
-                        t: Type::S(as_str), ..
-                    } = pkg_tok
-                    else {
+                    let Token { t: Type::S, .. } = pkg_tok else {
                         unreachable!();
                     };
+                    let as_str = pkg_tok.text(ast.src);
 
                     let Some(pkg) = self.resolve_pkg(as_str) else {
                         return Err(Diagnostic::at_token(
@@ -938,7 +941,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                         id: from_id,
                         ty: src_ty,
                     },
-                    span: src.start as u32,
+                    span: src.start,
                 });
                 Some(dst)
             }
@@ -969,12 +972,12 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     self.block_mut(entry).term = Some(Terminator::Jump {
                         id: default_block,
                         params: check_args,
-                        span: default.0.start as u32,
+                        span: default.0.start,
                     });
                 }
 
                 for (i, ((case_tok, condition), body)) in cases.iter().enumerate() {
-                    let case_span = case_tok.start as u32;
+                    let case_span = case_tok.start;
                     if i != 0 {
                         check_args = self.enter_block(check_blocks[i], &check_values, None);
                         check_values.clear();
@@ -1019,7 +1022,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
 
                 // the typechecker checked we have a default case, so this is safe
                 let (default_tok, body) = default;
-                let default_span = default_tok.start as u32;
+                let default_span = default_tok.start;
                 self.enter_block(default_block, &check_values, None);
                 let last = self.lower_arm(ast, body)?;
                 let args = self.join_args(last);
@@ -1060,7 +1063,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 self.emit(Instr::Alloc {
                     dst: TypeId { id: array_id, ty },
                     layout,
-                    span: src.start as u32,
+                    span: src.start,
                 });
 
                 // PERF: replace this with StoreImm
@@ -1073,25 +1076,18 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     value: i64::try_from(members.len())
                         .expect("Too large of an array, sorry mate")
                         .into(),
-                    span: src.start as u32,
+                    span: src.start,
                 });
                 self.emit(Instr::Store {
                     src: len_id,
                     base: array_id,
                     offset: 0,
-                    span: src.start as u32,
+                    span: src.start,
                 });
 
                 for (i, member) in members.iter().enumerate() {
                     let offset = header_size + member_size * i;
-                    self.lower_node_into(
-                        ast,
-                        *member,
-                        &inner,
-                        array_id,
-                        offset as u32,
-                        src.start as u32,
-                    )?;
+                    self.lower_node_into(ast, *member, &inner, array_id, offset as u32, src.start)?;
                 }
 
                 Some(array_id)
@@ -1105,20 +1101,21 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 self.emit(Instr::Alloc {
                     dst: TypeId { id, ty: record_ty },
                     layout,
-                    span: src.start as u32,
+                    span: src.start,
                 });
 
                 let base = id;
                 for (tok, value) in *fields {
-                    let lex::Type::Ident(name) = tok.t else {
+                    let lex::Type::Ident = tok.t else {
                         unreachable!();
                     };
+                    let name = tok.text(ast.src);
                     let offset = record_ty
                         .field_offset(name)
                         .expect("record field was typechecked")
                         as u32;
                     let field_ty = self.types.get(ast.value_id(*value)).cloned().unwrap();
-                    self.lower_node_into(ast, *value, &field_ty, base, offset, tok.start as u32)?;
+                    self.lower_node_into(ast, *value, &field_ty, base, offset, tok.start)?;
                 }
 
                 Some(base)

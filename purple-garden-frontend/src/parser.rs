@@ -86,10 +86,10 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
         } else {
             return Err(Diagnostic::at_token(
                 format!(
-                    "Expected `{:?}`, got {}({:?})",
+                    "Expected `{:?}`, got {}({})",
                     ty,
-                    self.cur.t.as_str(),
-                    self.cur.t
+                    self.cur.as_str(self.lex.input),
+                    self.cur.debug(self.lex.input)
                 ),
                 &self.cur,
             ));
@@ -99,13 +99,16 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
     }
 
     fn expect_ident(&mut self) -> Result<Token<'src>, Diagnostic> {
-        if let Type::Ident(_) = self.cur.t {
-            let matched = self.cur.clone();
+        if let Type::Ident = self.cur.t {
+            let matched = self.cur;
             self.advance()?;
             Ok(matched)
         } else {
             Err(Diagnostic::at_token(
-                format!("Expected an identifier, got {:?}", self.cur.t),
+                format!(
+                    "Expected an identifier, got {}",
+                    self.cur.debug(self.lex.input)
+                ),
                 &self.cur,
             ))
         }
@@ -136,6 +139,7 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
             nodes: self.nodes.leak(),
             types: self.arena.alloc_slice(self.types),
             values: self.id,
+            src: self.lex.input,
         }
     }
 
@@ -165,7 +169,7 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
         }
     }
 
-    fn is_root_boundary(ty: Type<'_>) -> bool {
+    fn is_root_boundary(ty: Type) -> bool {
         matches!(
             ty,
             Type::Let
@@ -203,8 +207,8 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
 
     /// prefix = import | let | fn | match | expr
     fn parse_prefix(&mut self) -> Result<NodeId, Diagnostic> {
-        while matches!(self.cur().t, Type::Doc(_)) {
-            self.pending_docs.push(self.cur().clone());
+        while matches!(self.cur().t, Type::Doc) {
+            self.pending_docs.push(*self.cur());
             self.advance()?;
         }
 
@@ -243,14 +247,14 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
 
     /// import = "import" string | "import" "(" string* ")"
     fn parse_import(&mut self) -> Result<NodeId, Diagnostic> {
-        let src = self.cur.clone();
+        let src = self.cur;
         // skip Type::Import
         self.advance()?;
 
         // single package import:
         // import "io"
-        if let Type::S(_) = self.cur().t {
-            let pkgs = self.arena.alloc_slice([self.cur().clone()]);
+        if let Type::S = self.cur().t {
+            let pkgs = self.arena.alloc_slice([*self.cur()]);
             // skip pkg name
             self.advance()?;
 
@@ -266,13 +270,13 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
         let mut pkgs = self.list();
 
         while !self.at_end() && self.cur().t != Type::BraceRight {
-            let &Token { t: Type::S(_), .. } = self.cur() else {
+            let &Token { t: Type::S, .. } = self.cur() else {
                 return Err(Diagnostic::at_token(
                     "Only strings are allowed as import paths",
                     &self.cur,
                 ));
             };
-            pkgs.push(self.cur().clone());
+            pkgs.push(*self.cur());
             self.advance()?;
         }
 
@@ -308,10 +312,7 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
         let args = self.parse_args()?;
 
         let return_type = if self.cur().t == Type::CurlyLeft {
-            self.push_type(TypeExpr::Atom(Token {
-                start: self.cur().start,
-                t: Type::Void,
-            }))
+            self.push_type(TypeExpr::Atom(Token::new(self.cur().start, 0, Type::Void)))
         } else {
             self.parse_type()?
         };
@@ -348,11 +349,11 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
     /// extern = "extern" string "{" (doc* "fn" ident args type?)* "}"
     fn parse_extern(&mut self) -> Result<NodeId, Diagnostic> {
         let docs = self.take_docs();
-        let src = self.cur.clone();
+        let src = self.cur;
         self.expect(Type::Extern)?;
 
-        let name = if matches!(self.cur().t, Type::S(_)) {
-            let name = self.cur().clone();
+        let name = if matches!(self.cur().t, Type::S) {
+            let name = *self.cur();
             self.advance()?;
             name
         } else {
@@ -365,8 +366,8 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
         self.expect(Type::CurlyLeft)?;
         let mut fns = self.list();
         while !self.at_end() && self.cur().t != Type::CurlyRight {
-            while matches!(self.cur().t, Type::Doc(_)) {
-                self.pending_docs.push(self.cur().clone());
+            while matches!(self.cur().t, Type::Doc) {
+                self.pending_docs.push(*self.cur());
                 self.advance()?;
             }
 
@@ -382,10 +383,7 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
             let fun_name = self.expect_ident()?;
             let args = self.parse_args()?;
             let return_type = if self.cur().t == Type::CurlyRight || self.cur().t == Type::Fn {
-                self.push_type(TypeExpr::Atom(Token {
-                    start: self.cur().start,
-                    t: Type::Void,
-                }))
+                self.push_type(TypeExpr::Atom(Token::new(self.cur().start, 0, Type::Void)))
             } else {
                 self.parse_type()?
             };
@@ -414,16 +412,16 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
         self.advance()?;
         let mut cases = self.list();
         let mut default = None;
-        let tok = self.cur().clone();
+        let tok = *self.cur();
 
         self.expect(Type::CurlyLeft)?;
         while !self.at_end() && self.cur().t != Type::CurlyRight {
             // default case
             if self.cur().t == Type::CurlyLeft {
-                let default_token = self.cur().clone();
+                let default_token = *self.cur();
                 default = Some((default_token, self.parse_body()?));
             } else {
-                let condition_token = self.cur().clone();
+                let condition_token = *self.cur();
                 let condition = self.parse_expr(0)?;
                 let body = self.parse_body()?;
                 cases.push(((condition_token, condition), body));
@@ -455,7 +453,7 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
     fn parse_expr(&mut self, min_bp: u8) -> Result<NodeId, Diagnostic> {
         let mut lhs = match self.cur().t {
             Type::CurlyLeft => {
-                let src = self.cur.clone();
+                let src = self.cur;
                 // skip Type::CurlyLeft
                 self.advance()?;
 
@@ -475,7 +473,7 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
                 self.push_node(Node::Record { src, id, fields })
             }
             Type::BraketLeft => {
-                let src = self.cur.clone();
+                let src = self.cur;
                 // skip Type::BraketLeft
                 self.advance()?;
 
@@ -491,14 +489,14 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
                 let id = self.next_id();
                 self.push_node(Node::Array { id, src, members })
             }
-            Type::S(_) | Type::I(_) | Type::D(_) | Type::True | Type::False => {
-                let raw = self.cur.clone();
+            Type::S | Type::I | Type::D | Type::True | Type::False => {
+                let raw = self.cur;
                 self.advance()?;
                 let id = self.next_id();
                 self.push_node(Node::Atom { raw, id })
             }
-            Type::Ident(_) => {
-                let first = self.cur.clone();
+            Type::Ident => {
+                let first = self.cur;
                 self.advance()?;
 
                 let id = self.next_id();
@@ -511,7 +509,7 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
                 e
             }
             Type::Plus | Type::Minus => {
-                let op = self.cur().clone();
+                let op = *self.cur();
                 let rbp = Self::prefix_binding_power(&self.cur().t);
                 self.advance()?;
                 let rhs = self.parse_expr(rbp)?;
@@ -520,7 +518,10 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
             }
             _ => {
                 return Err(Diagnostic::at_token(
-                    format!("Expected expression, got {:?}", self.cur().t),
+                    format!(
+                        "Expected expression, got {}",
+                        self.cur().debug(self.lex.input)
+                    ),
                     self.cur(),
                 ));
             }
@@ -532,7 +533,7 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
                 Type::Dot => {
                     self.advance()?;
                     if self.cur().t == Type::BraketLeft {
-                        let src = self.cur().clone();
+                        let src = *self.cur();
                         self.advance()?;
                         let index = self.parse_expr(0)?;
                         self.expect(Type::BraketRight)?;
@@ -596,7 +597,7 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
         | Type::Ampersand
         | Type::Pipe = self.cur().t
         {
-            let op = self.cur().clone();
+            let op = *self.cur();
 
             if matches!(op.t, Type::Plus | Type::Minus) && self.lex.is_prefix_sign(op.start) {
                 break;
@@ -666,7 +667,7 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
         let Token { t, .. } = self.cur();
         Ok(match t {
             Type::Str | Type::Int | Type::Bool | Type::Void | Type::Double => {
-                let tt = self.push_type(TypeExpr::Atom(self.cur().clone()));
+                let tt = self.push_type(TypeExpr::Atom(*self.cur()));
                 self.advance()?;
                 tt
             }
@@ -711,7 +712,7 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
                 self.push_type(TypeExpr::Array(inner))
             }
             Type::Record => {
-                let src = self.cur().clone();
+                let src = *self.cur();
                 self.advance()?;
                 self.expect(Type::LessThan)?;
                 let mut fields = self.list();
@@ -886,9 +887,15 @@ mod tests {
         };
 
         assert_eq!(fields.len(), 2);
-        assert_eq!(fields[0].0.t, crate::lex::Type::Ident("name"));
+        assert_eq!(
+            (fields[0].0.t, fields[0].0.text(ast.src)),
+            (crate::lex::Type::Ident, "name")
+        );
         assert!(matches!(ast.node(fields[0].1), Node::Atom { .. }));
-        assert_eq!(fields[1].0.t, crate::lex::Type::Ident("age"));
+        assert_eq!(
+            (fields[1].0.t, fields[1].0.text(ast.src)),
+            (crate::lex::Type::Ident, "age")
+        );
         assert!(matches!(ast.node(fields[1].1), Node::Atom { .. }));
     }
 
@@ -903,7 +910,10 @@ mod tests {
             panic!("expected record root, got {:?}", ast.node(ast.roots[0]));
         };
         assert_eq!(fields.len(), 2);
-        assert_eq!(fields[1].0.t, crate::lex::Type::Ident("job"));
+        assert_eq!(
+            (fields[1].0.t, fields[1].0.text(ast.src)),
+            (crate::lex::Type::Ident, "job")
+        );
 
         let Node::Record {
             fields: nested_fields,
@@ -913,8 +923,14 @@ mod tests {
             panic!("expected nested record, got {:?}", ast.node(fields[1].1));
         };
         assert_eq!(nested_fields.len(), 2);
-        assert_eq!(nested_fields[0].0.t, crate::lex::Type::Ident("title"));
-        assert_eq!(nested_fields[1].0.t, crate::lex::Type::Ident("since"));
+        assert_eq!(
+            (nested_fields[0].0.t, nested_fields[0].0.text(ast.src)),
+            (crate::lex::Type::Ident, "title")
+        );
+        assert_eq!(
+            (nested_fields[1].0.t, nested_fields[1].0.text(ast.src)),
+            (crate::lex::Type::Ident, "since")
+        );
     }
 
     #[test]
@@ -987,7 +1003,10 @@ mod tests {
                 ast.node(ast.roots[0])
             );
         };
-        assert_eq!(name.t, crate::lex::Type::Ident("name"));
+        assert_eq!(
+            (name.t, name.text(ast.src)),
+            (crate::lex::Type::Ident, "name")
+        );
         assert!(matches!(ast.node(*target), Node::Record { .. }));
     }
 
@@ -1034,7 +1053,7 @@ mod tests {
         let Node::Let { name, .. } = ast.node(ast.roots[0]) else {
             panic!("expected recovered let root");
         };
-        assert_eq!(name.t, crate::lex::Type::Ident("b"));
+        assert_eq!((name.t, name.text(ast.src)), (crate::lex::Type::Ident, "b"));
     }
 
     #[test]
@@ -1050,7 +1069,7 @@ mod tests {
         let Node::Let { name, .. } = ast.node(ast.roots[0]) else {
             panic!("expected recovered let root");
         };
-        assert_eq!(name.t, crate::lex::Type::Ident("b"));
+        assert_eq!((name.t, name.text(ast.src)), (crate::lex::Type::Ident, "b"));
     }
 
     fn roots(source: &[u8]) -> crate::ast::Ast<'_, '_> {

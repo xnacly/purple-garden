@@ -23,18 +23,18 @@ pub fn overload_matches<'a, 'b>(
 }
 
 #[must_use]
-pub fn type_from_atom_token_type<'a>(t: &lex::Type<'a>) -> ptype::Type<'a> {
+pub fn type_from_atom_token_type<'a>(t: &lex::Type) -> ptype::Type<'a> {
     match t {
-        lex::Type::S(_) => ptype::Type::Str,
-        lex::Type::D(_) => ptype::Type::Double,
-        lex::Type::I(_) => ptype::Type::Int,
+        lex::Type::S => ptype::Type::Str,
+        lex::Type::D => ptype::Type::Double,
+        lex::Type::I => ptype::Type::Int,
         lex::Type::True | lex::Type::False => ptype::Type::Bool,
         _ => unreachable!("{:?}", t),
     }
 }
 
 #[must_use]
-pub fn type_from_lex_type<'a>(t: lex::Type<'a>) -> ptype::Type<'a> {
+pub fn type_from_lex_type<'a>(t: lex::Type) -> ptype::Type<'a> {
     match t {
         lex::Type::Int => ptype::Type::Int,
         lex::Type::Double => ptype::Type::Double,
@@ -53,7 +53,7 @@ pub fn type_from_type_expr<'a>(
 ) -> ptype::Type<'a> {
     match ast.ty(id) {
         TypeExpr::Atom(token) => type_from_lex_type(token.t),
-        TypeExpr::Foreign(token) => ptype::Type::Foreign(token.t.as_str()),
+        TypeExpr::Foreign(token) => ptype::Type::Foreign(token.text(ast.src)),
         TypeExpr::Option(type_expr) => {
             ptype::Type::Option(arena.alloc(type_from_type_expr(ast, *type_expr, arena)))
         }
@@ -62,7 +62,7 @@ pub fn type_from_type_expr<'a>(
         }
         TypeExpr::Record { fields, .. } => ptype::Type::Record(arena.alloc_slice(
             fields.iter().map(|(key, value)| ptype::Field {
-                name: key.t.as_str(),
+                name: key.text(ast.src),
                 ty: type_from_type_expr(ast, *value, arena),
             }),
         )),

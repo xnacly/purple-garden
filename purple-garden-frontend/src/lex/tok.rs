@@ -1,3 +1,5 @@
+use std::marker::PhantomData;
+
 macro_rules! define_keywords {
     (
         keywords {
@@ -15,7 +17,7 @@ macro_rules! define_keywords {
         }
     ) => {
         #[derive(Debug, Clone, PartialEq, Eq, Copy)]
-        pub enum Type<'t> {
+        pub enum Type {
             Eof,
             BraceLeft,
             BraceRight,
@@ -43,15 +45,15 @@ macro_rules! define_keywords {
             CurlyRight,
 
             /// compile time known string
-            S(&'t str),
+            S,
             /// Double
-            D(&'t str),
+            D,
             /// integer
-            I(&'t str),
+            I,
             /// literal identifier
-            Ident(&'t str),
+            Ident,
             /// documentation comment
-            Doc(&'t str),
+            Doc,
 
             $(
                 $keyword_variant,
@@ -103,7 +105,7 @@ macro_rules! define_keywords {
             TYPE_DOCS.iter().find(|doc| doc.name == name)
         }
 
-        impl<'t> Type<'t> {
+        impl Type {
             #[must_use]
             pub fn from_keyword(inner: &str) -> Option<Self> {
                 Some(match inner {
@@ -118,7 +120,7 @@ macro_rules! define_keywords {
             }
 
             #[must_use]
-            pub fn as_str(&self) -> &'t str {
+            pub fn as_str(&self) -> &'static str {
                 match self {
                     Type::Eof => "eof",
                     Type::BraceLeft => "(",
@@ -145,10 +147,11 @@ macro_rules! define_keywords {
                     Type::BraketRight => "]",
                     Type::CurlyLeft => "{",
                     Type::CurlyRight => "}",
-                    Type::S(s) => s,
-                    Type::Doc(doc) => doc,
-                    Type::D(d) => d,
-                    Type::I(i) | Type::Ident(i) => i,
+                    Type::S => "string",
+                    Type::Doc => "doc comment",
+                    Type::D => "double",
+                    Type::I => "integer",
+                    Type::Ident => "identifier",
                     $(
                         Type::$keyword_variant => $keyword_name,
                     )+
@@ -439,24 +442,78 @@ define_keywords! {
     }
 }
 
-#[derive(Debug, Clone, Eq)]
+#[derive(Debug, Clone, Copy, Eq)]
 pub struct Token<'t> {
     /// Byte offset into the source where this token starts. Line/column
     /// numbers are computed lazily on the diagnostic render path.
-    pub start: usize,
-    pub t: Type<'t>,
+    pub start: u32,
+    /// Byte length of the whole lexeme (strings include both quotes, doc comments include `#!`).
+    pub len: u32,
+    pub t: Type,
+    _src: PhantomData<&'t [u8]>,
+}
+
+const _: () = assert!(size_of::<Token>() == 12);
+
+impl<'t> Token<'t> {
+    #[must_use]
+    pub const fn new(start: u32, len: u32, t: Type) -> Self {
+        Self {
+            start,
+            len,
+            t,
+            _src: PhantomData,
+        }
+    }
+
+    #[must_use]
+    pub fn text(&self, src: &'t [u8]) -> &'t str {
+        let start = self.start as usize;
+        let lexeme = &src[start..start + self.len as usize];
+        let bytes = match self.t {
+            Type::S => &lexeme[1..lexeme.len() - 1],
+            Type::Doc => {
+                let body = &lexeme[2..];
+                body.strip_prefix(b" ").unwrap_or(body)
+            }
+            _ => lexeme,
+        };
+        // SAFETY: the lexer only emits tokens over bytes it validated: identifiers and
+        // numbers are ASCII, strings and doc comments are checked with `from_utf8`.
+        unsafe { str::from_utf8_unchecked(bytes) }
+    }
+
+    /// The lexeme for literals, identifiers and doc comments, the kind's fixed name otherwise
+    #[must_use]
+    pub fn as_str(&self, src: &'t [u8]) -> &'t str {
+        match self.t {
+            Type::S | Type::D | Type::I | Type::Ident | Type::Doc => self.text(src),
+            t => t.as_str(),
+        }
+    }
+
+    /// For diagnostics: `Ident("foo")`, `I("5")`, `Let`
+    #[must_use]
+    pub fn debug(&self, src: &'t [u8]) -> String {
+        match self.t {
+            Type::S | Type::D | Type::I | Type::Ident | Type::Doc => {
+                format!("{:?}({:?})", self.t, self.text(src))
+            }
+            t => format!("{t:?}"),
+        }
+    }
 }
 
 #[cfg(test)]
 impl PartialEq for Token<'_> {
     fn eq(&self, other: &Self) -> bool {
-        self.t == other.t
+        self.t == other.t && self.len == other.len
     }
 }
 
 #[cfg(not(test))]
 impl PartialEq for Token<'_> {
     fn eq(&self, other: &Self) -> bool {
-        self.start == other.start && self.t == other.t
+        self.start == other.start && self.len == other.len && self.t == other.t
     }
 }

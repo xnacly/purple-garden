@@ -56,13 +56,14 @@ pub struct Lexer<'l> {
 }
 
 #[inline]
-fn as_keyword_type(inner: &str) -> Option<Type<'_>> {
+fn as_keyword_type(inner: &str) -> Option<Type> {
     Type::from_keyword(inner)
 }
 
 impl<'l> Lexer<'l> {
     #[must_use]
     pub fn new(input: &'l [u8]) -> Self {
+        assert!(input.len() <= u32::MAX as usize);
         Self {
             input,
             pos: 0,
@@ -71,8 +72,8 @@ impl<'l> Lexer<'l> {
     }
 
     #[inline]
-    fn make_tok(start: usize, t: Type<'l>) -> Token<'l> {
-        Token { start, t }
+    fn make_tok(start: usize, end: usize, t: Type) -> Token<'l> {
+        Token::new(start as u32, (end - start) as u32, t)
     }
 
     fn make_err(&self, msg: impl Into<String>, start: usize) -> Diagnostic {
@@ -87,7 +88,8 @@ impl<'l> Lexer<'l> {
     /// A sign detached from what precedes it but glued to what follows (`1 -1`) starts a new
     /// expression, `1 - 1` and `1-1` stay infix
     #[must_use]
-    pub fn is_prefix_sign(&self, at: usize) -> bool {
+    pub fn is_prefix_sign(&self, at: u32) -> bool {
+        let at = at as usize;
         let spaced_before = at == 0 || class_of(self.input[at - 1]) & WS != 0;
         let glued_after = self
             .input
@@ -135,7 +137,7 @@ impl<'l> Lexer<'l> {
             let start = self.pos;
 
             if start >= self.input.len() {
-                return Self::make_tok(start, Type::Eof);
+                return Self::make_tok(start, start, Type::Eof);
             }
 
             let t = match self.input[start] {
@@ -147,50 +149,50 @@ impl<'l> Lexer<'l> {
 
                     let body = &self.input[body_start..end];
                     let body = body.strip_prefix(b" ").unwrap_or(body);
-                    let Ok(doc) = str::from_utf8(body) else {
+                    if str::from_utf8(body).is_err() {
                         self.diagnostics
                             .push(self.make_err("Invalid utf8 input", start));
                         continue;
-                    };
+                    }
 
-                    Self::make_tok(start, Type::Doc(doc))
+                    Type::Doc
                 }
-                b'(' => Self::make_tok(start, Type::BraceLeft),
-                b')' => Self::make_tok(start, Type::BraceRight),
-                b'+' => Self::make_tok(start, Type::Plus),
-                b'-' => Self::make_tok(start, Type::Minus),
-                b'*' => Self::make_tok(start, Type::Asteriks),
-                b'/' => Self::make_tok(start, Type::Slash),
-                b'%' => Self::make_tok(start, Type::Percent),
+                b'(' => Type::BraceLeft,
+                b')' => Type::BraceRight,
+                b'+' => Type::Plus,
+                b'-' => Type::Minus,
+                b'*' => Type::Asteriks,
+                b'/' => Type::Slash,
+                b'%' => Type::Percent,
                 b'=' if matches!(self.peek(), Some(b'=')) => {
                     self.pos += 1;
-                    Self::make_tok(start, Type::DoubleEqual)
+                    Type::DoubleEqual
                 }
-                b'=' => Self::make_tok(start, Type::Equal),
+                b'=' => Type::Equal,
                 b'<' if matches!(self.peek(), Some(b'=')) => {
                     self.pos += 1;
-                    Self::make_tok(start, Type::LessEqual)
+                    Type::LessEqual
                 }
-                b'<' => Self::make_tok(start, Type::LessThan),
+                b'<' => Type::LessThan,
                 b'>' if matches!(self.peek(), Some(b'=')) => {
                     self.pos += 1;
-                    Self::make_tok(start, Type::GreaterEqual)
+                    Type::GreaterEqual
                 }
-                b'>' => Self::make_tok(start, Type::GreaterThan),
-                b'&' => Self::make_tok(start, Type::Ampersand),
-                b'|' => Self::make_tok(start, Type::Pipe),
+                b'>' => Type::GreaterThan,
+                b'&' => Type::Ampersand,
+                b'|' => Type::Pipe,
                 b'!' if matches!(self.peek(), Some(b'=')) => {
                     self.pos += 1;
-                    Self::make_tok(start, Type::NotEqual)
+                    Type::NotEqual
                 }
-                b'!' => Self::make_tok(start, Type::Exclaim),
-                b'?' => Self::make_tok(start, Type::Question),
-                b'.' => Self::make_tok(start, Type::Dot),
-                b':' => Self::make_tok(start, Type::Colon),
-                b'[' => Self::make_tok(start, Type::BraketLeft),
-                b']' => Self::make_tok(start, Type::BraketRight),
-                b'{' => Self::make_tok(start, Type::CurlyLeft),
-                b'}' => Self::make_tok(start, Type::CurlyRight),
+                b'!' => Type::Exclaim,
+                b'?' => Type::Question,
+                b'.' => Type::Dot,
+                b':' => Type::Colon,
+                b'[' => Type::BraketLeft,
+                b']' => Type::BraketRight,
+                b'{' => Type::CurlyLeft,
+                b'}' => Type::CurlyRight,
                 b'"' => {
                     self.pos += 1;
                     let body_start = self.pos;
@@ -209,14 +211,14 @@ impl<'l> Lexer<'l> {
 
                     self.pos = end;
 
-                    let Ok(inner) = str::from_utf8(&bytes[body_start..end]) else {
+                    if str::from_utf8(&bytes[body_start..end]).is_err() {
                         self.diagnostics
                             .push(self.make_err("Invalid utf8 input", start));
                         self.pos += 1;
                         continue;
-                    };
+                    }
 
-                    Self::make_tok(start, Type::S(inner))
+                    Type::S
                 }
                 c if class_of(c) & IDENT_START != 0 => {
                     let bytes = self.input;
@@ -228,8 +230,8 @@ impl<'l> Lexer<'l> {
                     // UTF-8 on their own.
                     let inner = unsafe { str::from_utf8_unchecked(&bytes[start..p]) };
 
-                    let t = as_keyword_type(inner).unwrap_or(Type::Ident(inner));
-                    return Self::make_tok(start, t);
+                    let t = as_keyword_type(inner).unwrap_or(Type::Ident);
+                    return Self::make_tok(start, p, t);
                 }
                 c if class_of(c) & DIGIT != 0 => {
                     let bytes = self.input;
@@ -265,17 +267,7 @@ impl<'l> Lexer<'l> {
                     };
                     self.pos = p;
 
-                    // SAFETY: only ASCII digits and '.' are accepted, valid UTF-8.
-                    let inner = unsafe { str::from_utf8_unchecked(&bytes[start..p]) };
-
-                    return Self::make_tok(
-                        start,
-                        if is_double {
-                            Type::D(inner)
-                        } else {
-                            Type::I(inner)
-                        },
-                    );
+                    return Self::make_tok(start, p, if is_double { Type::D } else { Type::I });
                 }
                 c => {
                     self.pos += 1;
@@ -286,7 +278,7 @@ impl<'l> Lexer<'l> {
             };
 
             self.pos += 1;
-            return t;
+            return Self::make_tok(start, self.pos, t);
         }
     }
 
@@ -308,9 +300,22 @@ impl<'l> Lexer<'l> {
 mod tests {
     use super::*;
 
-    fn lex(input: &str) -> Vec<Type<'_>> {
+    fn lex(input: &str) -> Vec<Type> {
         let mut l = Lexer::new(input.as_bytes());
         l.all().into_iter().map(|t| t.t).collect()
+    }
+
+    fn lex_text(input: &str) -> Vec<(Type, &str)> {
+        let mut l = Lexer::new(input.as_bytes());
+        l.all()
+            .into_iter()
+            .map(|t| (t.t, t.text(input.as_bytes())))
+            .collect()
+    }
+
+    fn next<'l>(l: &mut Lexer<'l>) -> (Type, &'l str) {
+        let t = l.one();
+        (t.t, t.text(l.input))
     }
 
     #[test]
@@ -361,64 +366,71 @@ mod tests {
 
     #[test]
     fn identifiers() {
-        let toks = lex("foo bar baz");
+        let toks = lex_text("foo bar baz");
         assert_eq!(
             toks,
-            vec![Type::Ident("foo"), Type::Ident("bar"), Type::Ident("baz"),]
+            vec![
+                (Type::Ident, "foo"),
+                (Type::Ident, "bar"),
+                (Type::Ident, "baz"),
+            ]
         );
     }
 
     #[test]
     fn integers() {
-        let toks = lex("0 123 42");
-        assert_eq!(toks, vec![Type::I("0"), Type::I("123"), Type::I("42"),]);
+        let toks = lex_text("0 123 42");
+        assert_eq!(
+            toks,
+            vec![(Type::I, "0"), (Type::I, "123"), (Type::I, "42"),]
+        );
     }
 
     #[test]
     fn doubles() {
-        let toks = lex("1.0 3.14");
-        assert_eq!(toks, vec![Type::D("1.0"), Type::D("3.14"),]);
+        let toks = lex_text("1.0 3.14");
+        assert_eq!(toks, vec![(Type::D, "1.0"), (Type::D, "3.14"),]);
     }
 
     #[test]
     fn mixed_expression() {
-        let toks = lex("(sum 1 2)");
+        let toks = lex_text("(sum 1 2)");
         assert_eq!(
             toks,
             vec![
-                Type::BraceLeft,
-                Type::Ident("sum"),
-                Type::I("1"),
-                Type::I("2"),
-                Type::BraceRight,
+                (Type::BraceLeft, "("),
+                (Type::Ident, "sum"),
+                (Type::I, "1"),
+                (Type::I, "2"),
+                (Type::BraceRight, ")"),
             ]
         );
     }
 
     #[test]
     fn whitespace_and_newlines() {
-        let toks = lex("(\n  foo\t42 \r)");
+        let toks = lex_text("(\n  foo\t42 \r)");
         assert_eq!(
             toks,
             vec![
-                Type::BraceLeft,
-                Type::Ident("foo"),
-                Type::I("42"),
-                Type::BraceRight,
+                (Type::BraceLeft, "("),
+                (Type::Ident, "foo"),
+                (Type::I, "42"),
+                (Type::BraceRight, ")"),
             ]
         );
     }
 
     #[test]
     fn comments_are_skipped() {
-        let toks = lex("1 # ignore me\n2");
-        assert_eq!(toks, vec![Type::I("1"), Type::I("2")]);
+        let toks = lex_text("1 # ignore me\n2");
+        assert_eq!(toks, vec![(Type::I, "1"), (Type::I, "2")]);
     }
 
     #[test]
     fn string_literal() {
-        let toks = lex("\"hello\"");
-        assert_eq!(toks, vec![Type::S("hello")]);
+        let toks = lex_text("\"hello\"");
+        assert_eq!(toks, vec![(Type::S, "hello")]);
     }
 
     #[test]
@@ -432,7 +444,7 @@ mod tests {
     fn unknown_character_recovers_to_next_token() {
         let mut l = Lexer::new(b"$ let x = 1");
         assert_eq!(l.one().t, Type::Let);
-        assert_eq!(l.one().t, Type::Ident("x"));
+        assert_eq!(next(&mut l), (Type::Ident, "x"));
         assert_eq!(l.diagnostics().len(), 1);
     }
 
@@ -487,7 +499,7 @@ mod tests {
     fn unterminated_string_recovers_at_newline() {
         let mut l = Lexer::new(b"\"hello\nlet x = 1");
         assert_eq!(l.one().t, Type::Let);
-        assert_eq!(l.one().t, Type::Ident("x"));
+        assert_eq!(next(&mut l), (Type::Ident, "x"));
         let err = &l.diagnostics()[0];
         assert_eq!(err.primary.span.start, 0);
         assert_eq!(err.primary.span.len, 6);
@@ -503,23 +515,23 @@ mod tests {
 
     #[test]
     fn leading_dot_numbers() {
-        let toks = lex("0.5 1.");
-        assert_eq!(toks, vec![Type::D("0.5"), Type::D("1.")]);
+        let toks = lex_text("0.5 1.");
+        assert_eq!(toks, vec![(Type::D, "0.5"), (Type::D, "1.")]);
     }
 
     #[test]
     fn dot_before_identifier_ends_the_number() {
-        let toks = lex("1.x 1.5.x 2.");
+        let toks = lex_text("1.x 1.5.x 2.");
         assert_eq!(
             toks,
             vec![
-                Type::I("1"),
-                Type::Dot,
-                Type::Ident("x"),
-                Type::D("1.5"),
-                Type::Dot,
-                Type::Ident("x"),
-                Type::D("2."),
+                (Type::I, "1"),
+                (Type::Dot, "."),
+                (Type::Ident, "x"),
+                (Type::D, "1.5"),
+                (Type::Dot, "."),
+                (Type::Ident, "x"),
+                (Type::D, "2."),
             ]
         );
     }
@@ -527,14 +539,14 @@ mod tests {
     #[test]
     fn multiple_dots_in_number() {
         let mut l = Lexer::new(b"1.2.3 4");
-        assert_eq!(l.one().t, Type::I("4"));
+        assert_eq!(next(&mut l), (Type::I, "4"));
         assert_eq!(l.diagnostics().len(), 1);
     }
 
     #[test]
     fn identifier_keyword_adjacency() {
-        let toks = lex("truex fnx");
-        assert_eq!(toks, vec![Type::Ident("truex"), Type::Ident("fnx"),]);
+        let toks = lex_text("truex fnx");
+        assert_eq!(toks, vec![(Type::Ident, "truex"), (Type::Ident, "fnx"),]);
     }
 
     #[test]

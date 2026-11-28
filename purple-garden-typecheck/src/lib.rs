@@ -150,22 +150,25 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
         let Node::Extern { name, fns, .. } = self.ast.node(node) else {
             return;
         };
-        let lex::Type::S(pkg_name) = name.t else {
+        let lex::Type::S = name.t else {
             unreachable!();
         };
+        let pkg_name = name.text(self.ast.src);
 
         let scratch = self.scratch;
         let mut registered: Overloads<'a, 't, S> = Map::new_in(scratch);
         for fun in *fns {
-            let lex::Type::Ident(fun_name) = fun.name.t else {
+            let lex::Type::Ident = fun.name.t else {
                 unreachable!();
             };
+            let fun_name = fun.name.text(self.ast.src);
             let args = self
                 .arena
                 .alloc_slice(fun.args.iter().map(|(arg_name, arg_type)| {
-                    let lex::Type::Ident(arg_name) = arg_name.t else {
+                    let lex::Type::Ident = arg_name.t else {
                         unreachable!();
                     };
+                    let arg_name = arg_name.text(self.ast.src);
                     (
                         arg_name,
                         purple_garden_frontend::type_from_type_expr(
@@ -253,12 +256,12 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
         match self.ast.node(node) {
             Node::Ident {
                 name:
-                    lex::Token {
-                        t: lex::Type::Ident(name),
+                    name @ lex::Token {
+                        t: lex::Type::Ident,
                         ..
                     },
                 ..
-            } => Some(*name),
+            } => Some(name.text(self.ast.src)),
             _ => None,
         }
     }
@@ -449,19 +452,21 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
             return TcType::Poison;
         };
         let lex::Token {
-            t: lex::Type::Ident(pkg_name),
+            t: lex::Type::Ident,
             ..
         } = pkg_tok
         else {
             unreachable!();
         };
+        let pkg_name = pkg_tok.text(self.ast.src);
         let lex::Token {
-            t: lex::Type::Ident(inner_name),
+            t: lex::Type::Ident,
             ..
         } = name
         else {
             unreachable!();
         };
+        let inner_name = name.text(self.ast.src);
 
         let mut args_poisoned = false;
         for &arg in args {
@@ -550,12 +555,13 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
 
     fn resolve_call(&mut self, call_id: usize, name: &lex::Token, args: &[NodeId]) -> TcType {
         let lex::Token {
-            t: lex::Type::Ident(inner_name),
+            t: lex::Type::Ident,
             ..
         } = name
         else {
             unreachable!();
         };
+        let inner_name = name.text(self.ast.src);
 
         for &arg in args {
             self.node(arg);
@@ -749,9 +755,10 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
                 let mut typed_fields = Vec::with_capacity_in(fields.len(), self.scratch);
 
                 for (key, value) in *fields {
-                    let lex::Type::Ident(inner_name) = key.t else {
+                    let lex::Type::Ident = key.t else {
                         unreachable!()
                     };
+                    let inner_name = key.text(self.ast.src);
 
                     let ty = match self.node(*value).known() {
                         Some(ty) => *self.ty(ty),
@@ -771,12 +778,13 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
             }
             Node::Ident { id, name } => {
                 let lex::Token {
-                    t: lex::Type::Ident(inner_name),
+                    t: lex::Type::Ident,
                     ..
                 } = name
                 else {
                     unreachable!()
                 };
+                let inner_name = name.text(self.ast.src);
 
                 let Some(binding) = self.env_get(inner_name) else {
                     self.report(Diagnostic::at_token(
@@ -830,12 +838,13 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
             }
             Node::Let { id, name, rhs, .. } => {
                 let lex::Token {
-                    t: lex::Type::Ident(inner_name),
+                    t: lex::Type::Ident,
                     ..
                 } = name
                 else {
                     unreachable!()
                 };
+                let inner_name = name.text(self.ast.src);
 
                 let binding = 'rhs: {
                     let Some(inner) = self.node(*rhs).known() else {
@@ -872,12 +881,13 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
                 ..
             } => {
                 let lex::Token {
-                    t: lex::Type::Ident(inner_name),
+                    t: lex::Type::Ident,
                     ..
                 } = name
                 else {
                     unreachable!()
                 };
+                let inner_name = name.text(self.ast.src);
 
                 if self.functions.contains_key(inner_name) {
                     self.report(Diagnostic::at_token(
@@ -892,13 +902,13 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
                 let mut typed_arguments = Vec::with_capacity_in(args.len(), self.scratch);
                 for (i, (arg_name, arg_type)) in args.iter().enumerate() {
                     let lex::Token {
-                        t: lex::Type::Ident(inner_name),
+                        t: lex::Type::Ident,
                         ..
                     } = arg_name
                     else {
                         unreachable!()
                     };
-                    let inner_name = *inner_name;
+                    let inner_name = arg_name.text(self.ast.src);
 
                     let t = purple_garden_frontend::type_from_type_expr(
                         self.ast, *arg_type, self.arena,
@@ -953,9 +963,10 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
                 let Some(target) = self.node(*target).known() else {
                     return TcType::Poison;
                 };
-                let lex::Type::Ident(idx_path_end) = name.t else {
+                let lex::Type::Ident = name.t else {
                     unreachable!();
                 };
+                let idx_path_end = name.text(self.ast.src);
 
                 let Type::Record(fields) = self.ty(target) else {
                     let err = Diagnostic::at_token(
@@ -1079,9 +1090,10 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
                 }
 
                 for pkg_tok in *pkgs {
-                    let lex::Type::S(pkg_name) = pkg_tok.t else {
+                    let lex::Type::S = pkg_tok.t else {
                         unreachable!();
                     };
+                    let pkg_name = pkg_tok.text(self.ast.src);
 
                     if self.packages.contains_key(pkg_name) {
                         continue;
