@@ -75,10 +75,7 @@ const GPR_CALLEE_SAVED: &[Reg] = &[RBP, R12, R13, R14, R15];
 /// Allocatable registers a SysV helper call clobbers.
 const GPR_CALLER_SAVED: &[Reg] = &[RCX, RDX, RSI, RDI, R8, R9, R10, R11];
 /// A helper call clobbers every xmm on top: SysV has no callee-saved fpr.
-const CALL_CLOBBERS: Clobbers = Clobbers {
-    gprs: GPR_CALLER_SAVED,
-    fprs: true,
-};
+const CALL_CLOBBERS: Clobbers = Clobbers::new(GPR_CALLER_SAVED, true);
 
 /// Allocatable XMM regs, also popped from the back; none are callee saved
 const XMM_POOL: &[u8] = &[14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0];
@@ -307,18 +304,28 @@ enum Callee {
     This,
 }
 
-/// The registers an instruction overwrites, per class: a GPR list and
+/// The registers an instruction overwrites, per class: a GPR mask and
 /// whether the whole fpr file goes.
 #[derive(Clone, Copy)]
 struct Clobbers {
-    gprs: &'static [Reg],
+    gprs: u64,
     fprs: bool,
 }
 
 impl Clobbers {
+    const fn new(gprs: &[Reg], fprs: bool) -> Self {
+        let mut mask = 0;
+        let mut i = 0;
+        while i < gprs.len() {
+            mask |= 1 << gprs[i].0;
+            i += 1;
+        }
+        Self { gprs: mask, fprs }
+    }
+
     fn contains(self, reg: Preg) -> bool {
         match reg {
-            Preg::Gpr(num) => self.gprs.contains(&Reg(num)),
+            Preg::Gpr(num) => self.gprs & (1 << num) != 0,
             Preg::Fpr(_) => self.fprs,
         }
     }
@@ -738,15 +745,9 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
     /// Assign `i`'s dst at `pos`, after planning the copies of what lowering `i` clobbers. A
     /// call's copies are free again once it returned, so its dst may take one.
     fn plan(&mut self, i: &ir::Instr<'ir>, pos: u32) {
-        const IDIV: Clobbers = Clobbers {
-            gprs: &[RDX],
-            fprs: false,
-        };
+        const IDIV: Clobbers = Clobbers::new(&[RDX], false);
         // a divisor in rdx, or an immediate one, is staged in rcx
-        const IDIV_STAGED: Clobbers = Clobbers {
-            gprs: &[RCX, RDX],
-            fprs: false,
-        };
+        const IDIV_STAGED: Clobbers = Clobbers::new(&[RCX, RDX], false);
         let (clobbers, call) = match i {
             ir::Instr::Call { .. } | ir::Instr::Sys { .. } => (Some(CALL_CLOBBERS), true),
             ir::Instr::Alloc { .. } => (Some(CALL_CLOBBERS), false),
@@ -2224,6 +2225,9 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
             Class::Gpr => GPR_POOL,
             Class::Fpr => XMM_POOL,
         };
+        if class == Class::Fpr && clobbers.fprs {
+            return None;
+        }
         pool.iter()
             .rev()
             .map(|&num| Preg::new(class, num))
