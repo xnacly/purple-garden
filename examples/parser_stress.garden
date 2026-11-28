@@ -1,0 +1,1053 @@
+# Auto-generated parser stress: groups of token-dense functions covering
+# every syntactic form, multi-package imports, doc and line comments, nested
+# Record/Array/Option type expressions, deep parenthesised expressions mixing
+# all precedence levels and unary signs, & and |, nested matches, record and
+# array literals, field chains, indexing, casts and strings. Stresses the lexer
+# and parser, each group asserts its results.
+import ("testing" "str" "opt")
+
+# group 0: arithmetic towers
+#! Polynomial over a b c with every binary precedence level and nested parentheses
+#! so the expression parser recurses deeply (group 0).
+fn poly_0(a:Int b:Int c:Int) Int {
+    let t1 = (a + b) * (c - 2) + a * b - c * 3
+    let t2 = -t1 + (a - (b - (c - (a - 1)))) * 2
+    let t3 = t2 * 3 - (t1 + t2) * (a - b) + -c
+    let t4 = ((((t1 - t2) * (t3 + 4)) - (a * (b + (c * (a - b))))) + -(t1 - -t3))
+    t1 + t2 - t3 + t4 # sum of the tower
+}
+
+#! Nested matches over & and | conditions and unary signed constants.
+fn pick_0(n:Int) Int {
+    let small = n < 2 & n > -2
+    let listed = n == 3 | n == 1 + 4
+    let huge = n > 1000 | n == 500
+    match {
+        small { n * 2 }
+        listed { n - 1 }
+        n >= 100 {
+            match {
+                huge { 1 }
+                { 2 + -n }
+            }
+        }
+        { -n }
+    }
+}
+
+#! Builds a record with nested record, array and optional fields.
+fn mk_0(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
+    {id: a pos: {x: a * 2 y: -a} tags: ["g0" "tag" "x"] score: opt.some(a + 2)}
+}
+
+#! Sums x - y over ps[i..n].
+fn sum_0(ps:Array<Record<x:Int y:Int>> i:Int n:Int acc:Int) Int {
+    match {
+        i == n { acc }
+        { sum_0(ps i + 1 n acc + ps.[i].x - ps.[i].y) }
+    }
+}
+
+#! Field chains, indexing, string calls and casts over a built record.
+fn use_0(a:Int) Int {
+    let r = mk_0(a)
+    let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
+    let s = sum_0(ps 0 3 0)
+    let label = str.concat(r.tags.[0] str.from(r.id))
+    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+}
+
+# group 1: arithmetic towers
+#! Polynomial over a b c with every binary precedence level and nested parentheses
+#! so the expression parser recurses deeply (group 1).
+fn poly_1(a:Int b:Int c:Int) Int {
+    let t1 = (a + b) * (c - 3) + a * b - c * 4
+    let t2 = -t1 + (a - (b - (c - (a - 2)))) * 2
+    let t3 = t2 * 3 - (t1 + t2) * (a - b) + -c
+    let t4 = ((((t1 - t2) * (t3 + 5)) - (a * (b + (c * (a - b))))) + -(t1 - -t3))
+    t1 + t2 - t3 + t4 # sum of the tower
+}
+
+#! Nested matches over & and | conditions and unary signed constants.
+fn pick_1(n:Int) Int {
+    let small = n < 3 & n > -3
+    let listed = n == 4 | n == 2 + 5
+    let huge = n > 1000 | n == 500
+    match {
+        small { n * 2 }
+        listed { n - 1 }
+        n >= 100 {
+            match {
+                huge { 1 }
+                { 2 + -n }
+            }
+        }
+        { -n }
+    }
+}
+
+#! Builds a record with nested record, array and optional fields.
+fn mk_1(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
+    {id: a pos: {x: a * 2 y: -a} tags: ["g1" "tag" "x"] score: opt.some(a + 3)}
+}
+
+#! Sums x - y over ps[i..n].
+fn sum_1(ps:Array<Record<x:Int y:Int>> i:Int n:Int acc:Int) Int {
+    match {
+        i == n { acc }
+        { sum_1(ps i + 1 n acc + ps.[i].x - ps.[i].y) }
+    }
+}
+
+#! Field chains, indexing, string calls and casts over a built record.
+fn use_1(a:Int) Int {
+    let r = mk_1(a)
+    let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
+    let s = sum_1(ps 0 3 0)
+    let label = str.concat(r.tags.[0] str.from(r.id))
+    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+}
+
+# group 2: arithmetic towers
+#! Polynomial over a b c with every binary precedence level and nested parentheses
+#! so the expression parser recurses deeply (group 2).
+fn poly_2(a:Int b:Int c:Int) Int {
+    let t1 = (a + b) * (c - 4) + a * b - c * 5
+    let t2 = -t1 + (a - (b - (c - (a - 3)))) * 2
+    let t3 = t2 * 3 - (t1 + t2) * (a - b) + -c
+    let t4 = ((((t1 - t2) * (t3 + 6)) - (a * (b + (c * (a - b))))) + -(t1 - -t3))
+    t1 + t2 - t3 + t4 # sum of the tower
+}
+
+#! Nested matches over & and | conditions and unary signed constants.
+fn pick_2(n:Int) Int {
+    let small = n < 4 & n > -4
+    let listed = n == 5 | n == 3 + 6
+    let huge = n > 1000 | n == 500
+    match {
+        small { n * 2 }
+        listed { n - 1 }
+        n >= 100 {
+            match {
+                huge { 1 }
+                { 2 + -n }
+            }
+        }
+        { -n }
+    }
+}
+
+#! Builds a record with nested record, array and optional fields.
+fn mk_2(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
+    {id: a pos: {x: a * 2 y: -a} tags: ["g2" "tag" "x"] score: opt.some(a + 4)}
+}
+
+#! Sums x - y over ps[i..n].
+fn sum_2(ps:Array<Record<x:Int y:Int>> i:Int n:Int acc:Int) Int {
+    match {
+        i == n { acc }
+        { sum_2(ps i + 1 n acc + ps.[i].x - ps.[i].y) }
+    }
+}
+
+#! Field chains, indexing, string calls and casts over a built record.
+fn use_2(a:Int) Int {
+    let r = mk_2(a)
+    let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
+    let s = sum_2(ps 0 3 0)
+    let label = str.concat(r.tags.[0] str.from(r.id))
+    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+}
+
+# group 3: arithmetic towers
+#! Polynomial over a b c with every binary precedence level and nested parentheses
+#! so the expression parser recurses deeply (group 3).
+fn poly_3(a:Int b:Int c:Int) Int {
+    let t1 = (a + b) * (c - 5) + a * b - c * 6
+    let t2 = -t1 + (a - (b - (c - (a - 4)))) * 2
+    let t3 = t2 * 3 - (t1 + t2) * (a - b) + -c
+    let t4 = ((((t1 - t2) * (t3 + 7)) - (a * (b + (c * (a - b))))) + -(t1 - -t3))
+    t1 + t2 - t3 + t4 # sum of the tower
+}
+
+#! Nested matches over & and | conditions and unary signed constants.
+fn pick_3(n:Int) Int {
+    let small = n < 5 & n > -5
+    let listed = n == 6 | n == 4 + 7
+    let huge = n > 1000 | n == 500
+    match {
+        small { n * 2 }
+        listed { n - 1 }
+        n >= 100 {
+            match {
+                huge { 1 }
+                { 2 + -n }
+            }
+        }
+        { -n }
+    }
+}
+
+#! Builds a record with nested record, array and optional fields.
+fn mk_3(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
+    {id: a pos: {x: a * 2 y: -a} tags: ["g3" "tag" "x"] score: opt.some(a + 5)}
+}
+
+#! Sums x - y over ps[i..n].
+fn sum_3(ps:Array<Record<x:Int y:Int>> i:Int n:Int acc:Int) Int {
+    match {
+        i == n { acc }
+        { sum_3(ps i + 1 n acc + ps.[i].x - ps.[i].y) }
+    }
+}
+
+#! Field chains, indexing, string calls and casts over a built record.
+fn use_3(a:Int) Int {
+    let r = mk_3(a)
+    let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
+    let s = sum_3(ps 0 3 0)
+    let label = str.concat(r.tags.[0] str.from(r.id))
+    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+}
+
+# group 4: arithmetic towers
+#! Polynomial over a b c with every binary precedence level and nested parentheses
+#! so the expression parser recurses deeply (group 4).
+fn poly_4(a:Int b:Int c:Int) Int {
+    let t1 = (a + b) * (c - 6) + a * b - c * 7
+    let t2 = -t1 + (a - (b - (c - (a - 5)))) * 2
+    let t3 = t2 * 3 - (t1 + t2) * (a - b) + -c
+    let t4 = ((((t1 - t2) * (t3 + 8)) - (a * (b + (c * (a - b))))) + -(t1 - -t3))
+    t1 + t2 - t3 + t4 # sum of the tower
+}
+
+#! Nested matches over & and | conditions and unary signed constants.
+fn pick_4(n:Int) Int {
+    let small = n < 6 & n > -6
+    let listed = n == 7 | n == 5 + 8
+    let huge = n > 1000 | n == 500
+    match {
+        small { n * 2 }
+        listed { n - 1 }
+        n >= 100 {
+            match {
+                huge { 1 }
+                { 2 + -n }
+            }
+        }
+        { -n }
+    }
+}
+
+#! Builds a record with nested record, array and optional fields.
+fn mk_4(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
+    {id: a pos: {x: a * 2 y: -a} tags: ["g4" "tag" "x"] score: opt.some(a + 6)}
+}
+
+#! Sums x - y over ps[i..n].
+fn sum_4(ps:Array<Record<x:Int y:Int>> i:Int n:Int acc:Int) Int {
+    match {
+        i == n { acc }
+        { sum_4(ps i + 1 n acc + ps.[i].x - ps.[i].y) }
+    }
+}
+
+#! Field chains, indexing, string calls and casts over a built record.
+fn use_4(a:Int) Int {
+    let r = mk_4(a)
+    let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
+    let s = sum_4(ps 0 3 0)
+    let label = str.concat(r.tags.[0] str.from(r.id))
+    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+}
+
+# group 5: arithmetic towers
+#! Polynomial over a b c with every binary precedence level and nested parentheses
+#! so the expression parser recurses deeply (group 5).
+fn poly_5(a:Int b:Int c:Int) Int {
+    let t1 = (a + b) * (c - 7) + a * b - c * 8
+    let t2 = -t1 + (a - (b - (c - (a - 1)))) * 2
+    let t3 = t2 * 3 - (t1 + t2) * (a - b) + -c
+    let t4 = ((((t1 - t2) * (t3 + 9)) - (a * (b + (c * (a - b))))) + -(t1 - -t3))
+    t1 + t2 - t3 + t4 # sum of the tower
+}
+
+#! Nested matches over & and | conditions and unary signed constants.
+fn pick_5(n:Int) Int {
+    let small = n < 7 & n > -7
+    let listed = n == 8 | n == 1 + 9
+    let huge = n > 1000 | n == 500
+    match {
+        small { n * 2 }
+        listed { n - 1 }
+        n >= 100 {
+            match {
+                huge { 1 }
+                { 2 + -n }
+            }
+        }
+        { -n }
+    }
+}
+
+#! Builds a record with nested record, array and optional fields.
+fn mk_5(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
+    {id: a pos: {x: a * 2 y: -a} tags: ["g5" "tag" "x"] score: opt.some(a + 7)}
+}
+
+#! Sums x - y over ps[i..n].
+fn sum_5(ps:Array<Record<x:Int y:Int>> i:Int n:Int acc:Int) Int {
+    match {
+        i == n { acc }
+        { sum_5(ps i + 1 n acc + ps.[i].x - ps.[i].y) }
+    }
+}
+
+#! Field chains, indexing, string calls and casts over a built record.
+fn use_5(a:Int) Int {
+    let r = mk_5(a)
+    let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
+    let s = sum_5(ps 0 3 0)
+    let label = str.concat(r.tags.[0] str.from(r.id))
+    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+}
+
+# group 6: arithmetic towers
+#! Polynomial over a b c with every binary precedence level and nested parentheses
+#! so the expression parser recurses deeply (group 6).
+fn poly_6(a:Int b:Int c:Int) Int {
+    let t1 = (a + b) * (c - 8) + a * b - c * 9
+    let t2 = -t1 + (a - (b - (c - (a - 2)))) * 2
+    let t3 = t2 * 3 - (t1 + t2) * (a - b) + -c
+    let t4 = ((((t1 - t2) * (t3 + 10)) - (a * (b + (c * (a - b))))) + -(t1 - -t3))
+    t1 + t2 - t3 + t4 # sum of the tower
+}
+
+#! Nested matches over & and | conditions and unary signed constants.
+fn pick_6(n:Int) Int {
+    let small = n < 8 & n > -8
+    let listed = n == 9 | n == 2 + 10
+    let huge = n > 1000 | n == 500
+    match {
+        small { n * 2 }
+        listed { n - 1 }
+        n >= 100 {
+            match {
+                huge { 1 }
+                { 2 + -n }
+            }
+        }
+        { -n }
+    }
+}
+
+#! Builds a record with nested record, array and optional fields.
+fn mk_6(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
+    {id: a pos: {x: a * 2 y: -a} tags: ["g6" "tag" "x"] score: opt.some(a + 8)}
+}
+
+#! Sums x - y over ps[i..n].
+fn sum_6(ps:Array<Record<x:Int y:Int>> i:Int n:Int acc:Int) Int {
+    match {
+        i == n { acc }
+        { sum_6(ps i + 1 n acc + ps.[i].x - ps.[i].y) }
+    }
+}
+
+#! Field chains, indexing, string calls and casts over a built record.
+fn use_6(a:Int) Int {
+    let r = mk_6(a)
+    let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
+    let s = sum_6(ps 0 3 0)
+    let label = str.concat(r.tags.[0] str.from(r.id))
+    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+}
+
+# group 7: arithmetic towers
+#! Polynomial over a b c with every binary precedence level and nested parentheses
+#! so the expression parser recurses deeply (group 7).
+fn poly_7(a:Int b:Int c:Int) Int {
+    let t1 = (a + b) * (c - 2) + a * b - c * 10
+    let t2 = -t1 + (a - (b - (c - (a - 3)))) * 2
+    let t3 = t2 * 3 - (t1 + t2) * (a - b) + -c
+    let t4 = ((((t1 - t2) * (t3 + 11)) - (a * (b + (c * (a - b))))) + -(t1 - -t3))
+    t1 + t2 - t3 + t4 # sum of the tower
+}
+
+#! Nested matches over & and | conditions and unary signed constants.
+fn pick_7(n:Int) Int {
+    let small = n < 2 & n > -2
+    let listed = n == 10 | n == 3 + 11
+    let huge = n > 1000 | n == 500
+    match {
+        small { n * 2 }
+        listed { n - 1 }
+        n >= 100 {
+            match {
+                huge { 1 }
+                { 2 + -n }
+            }
+        }
+        { -n }
+    }
+}
+
+#! Builds a record with nested record, array and optional fields.
+fn mk_7(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
+    {id: a pos: {x: a * 2 y: -a} tags: ["g7" "tag" "x"] score: opt.some(a + 2)}
+}
+
+#! Sums x - y over ps[i..n].
+fn sum_7(ps:Array<Record<x:Int y:Int>> i:Int n:Int acc:Int) Int {
+    match {
+        i == n { acc }
+        { sum_7(ps i + 1 n acc + ps.[i].x - ps.[i].y) }
+    }
+}
+
+#! Field chains, indexing, string calls and casts over a built record.
+fn use_7(a:Int) Int {
+    let r = mk_7(a)
+    let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
+    let s = sum_7(ps 0 3 0)
+    let label = str.concat(r.tags.[0] str.from(r.id))
+    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+}
+
+# group 8: arithmetic towers
+#! Polynomial over a b c with every binary precedence level and nested parentheses
+#! so the expression parser recurses deeply (group 8).
+fn poly_8(a:Int b:Int c:Int) Int {
+    let t1 = (a + b) * (c - 3) + a * b - c * 11
+    let t2 = -t1 + (a - (b - (c - (a - 4)))) * 2
+    let t3 = t2 * 3 - (t1 + t2) * (a - b) + -c
+    let t4 = ((((t1 - t2) * (t3 + 12)) - (a * (b + (c * (a - b))))) + -(t1 - -t3))
+    t1 + t2 - t3 + t4 # sum of the tower
+}
+
+#! Nested matches over & and | conditions and unary signed constants.
+fn pick_8(n:Int) Int {
+    let small = n < 3 & n > -3
+    let listed = n == 11 | n == 4 + 12
+    let huge = n > 1000 | n == 500
+    match {
+        small { n * 2 }
+        listed { n - 1 }
+        n >= 100 {
+            match {
+                huge { 1 }
+                { 2 + -n }
+            }
+        }
+        { -n }
+    }
+}
+
+#! Builds a record with nested record, array and optional fields.
+fn mk_8(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
+    {id: a pos: {x: a * 2 y: -a} tags: ["g8" "tag" "x"] score: opt.some(a + 3)}
+}
+
+#! Sums x - y over ps[i..n].
+fn sum_8(ps:Array<Record<x:Int y:Int>> i:Int n:Int acc:Int) Int {
+    match {
+        i == n { acc }
+        { sum_8(ps i + 1 n acc + ps.[i].x - ps.[i].y) }
+    }
+}
+
+#! Field chains, indexing, string calls and casts over a built record.
+fn use_8(a:Int) Int {
+    let r = mk_8(a)
+    let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
+    let s = sum_8(ps 0 3 0)
+    let label = str.concat(r.tags.[0] str.from(r.id))
+    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+}
+
+# group 9: arithmetic towers
+#! Polynomial over a b c with every binary precedence level and nested parentheses
+#! so the expression parser recurses deeply (group 9).
+fn poly_9(a:Int b:Int c:Int) Int {
+    let t1 = (a + b) * (c - 4) + a * b - c * 12
+    let t2 = -t1 + (a - (b - (c - (a - 5)))) * 2
+    let t3 = t2 * 3 - (t1 + t2) * (a - b) + -c
+    let t4 = ((((t1 - t2) * (t3 + 13)) - (a * (b + (c * (a - b))))) + -(t1 - -t3))
+    t1 + t2 - t3 + t4 # sum of the tower
+}
+
+#! Nested matches over & and | conditions and unary signed constants.
+fn pick_9(n:Int) Int {
+    let small = n < 4 & n > -4
+    let listed = n == 12 | n == 5 + 13
+    let huge = n > 1000 | n == 500
+    match {
+        small { n * 2 }
+        listed { n - 1 }
+        n >= 100 {
+            match {
+                huge { 1 }
+                { 2 + -n }
+            }
+        }
+        { -n }
+    }
+}
+
+#! Builds a record with nested record, array and optional fields.
+fn mk_9(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
+    {id: a pos: {x: a * 2 y: -a} tags: ["g9" "tag" "x"] score: opt.some(a + 4)}
+}
+
+#! Sums x - y over ps[i..n].
+fn sum_9(ps:Array<Record<x:Int y:Int>> i:Int n:Int acc:Int) Int {
+    match {
+        i == n { acc }
+        { sum_9(ps i + 1 n acc + ps.[i].x - ps.[i].y) }
+    }
+}
+
+#! Field chains, indexing, string calls and casts over a built record.
+fn use_9(a:Int) Int {
+    let r = mk_9(a)
+    let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
+    let s = sum_9(ps 0 3 0)
+    let label = str.concat(r.tags.[0] str.from(r.id))
+    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+}
+
+# group 10: arithmetic towers
+#! Polynomial over a b c with every binary precedence level and nested parentheses
+#! so the expression parser recurses deeply (group 10).
+fn poly_10(a:Int b:Int c:Int) Int {
+    let t1 = (a + b) * (c - 5) + a * b - c * 13
+    let t2 = -t1 + (a - (b - (c - (a - 1)))) * 2
+    let t3 = t2 * 3 - (t1 + t2) * (a - b) + -c
+    let t4 = ((((t1 - t2) * (t3 + 14)) - (a * (b + (c * (a - b))))) + -(t1 - -t3))
+    t1 + t2 - t3 + t4 # sum of the tower
+}
+
+#! Nested matches over & and | conditions and unary signed constants.
+fn pick_10(n:Int) Int {
+    let small = n < 5 & n > -5
+    let listed = n == 13 | n == 1 + 14
+    let huge = n > 1000 | n == 500
+    match {
+        small { n * 2 }
+        listed { n - 1 }
+        n >= 100 {
+            match {
+                huge { 1 }
+                { 2 + -n }
+            }
+        }
+        { -n }
+    }
+}
+
+#! Builds a record with nested record, array and optional fields.
+fn mk_10(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
+    {id: a pos: {x: a * 2 y: -a} tags: ["g10" "tag" "x"] score: opt.some(a + 5)}
+}
+
+#! Sums x - y over ps[i..n].
+fn sum_10(ps:Array<Record<x:Int y:Int>> i:Int n:Int acc:Int) Int {
+    match {
+        i == n { acc }
+        { sum_10(ps i + 1 n acc + ps.[i].x - ps.[i].y) }
+    }
+}
+
+#! Field chains, indexing, string calls and casts over a built record.
+fn use_10(a:Int) Int {
+    let r = mk_10(a)
+    let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
+    let s = sum_10(ps 0 3 0)
+    let label = str.concat(r.tags.[0] str.from(r.id))
+    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+}
+
+# group 11: arithmetic towers
+#! Polynomial over a b c with every binary precedence level and nested parentheses
+#! so the expression parser recurses deeply (group 11).
+fn poly_11(a:Int b:Int c:Int) Int {
+    let t1 = (a + b) * (c - 6) + a * b - c * 3
+    let t2 = -t1 + (a - (b - (c - (a - 2)))) * 2
+    let t3 = t2 * 3 - (t1 + t2) * (a - b) + -c
+    let t4 = ((((t1 - t2) * (t3 + 15)) - (a * (b + (c * (a - b))))) + -(t1 - -t3))
+    t1 + t2 - t3 + t4 # sum of the tower
+}
+
+#! Nested matches over & and | conditions and unary signed constants.
+fn pick_11(n:Int) Int {
+    let small = n < 6 & n > -6
+    let listed = n == 3 | n == 2 + 15
+    let huge = n > 1000 | n == 500
+    match {
+        small { n * 2 }
+        listed { n - 1 }
+        n >= 100 {
+            match {
+                huge { 1 }
+                { 2 + -n }
+            }
+        }
+        { -n }
+    }
+}
+
+#! Builds a record with nested record, array and optional fields.
+fn mk_11(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
+    {id: a pos: {x: a * 2 y: -a} tags: ["g11" "tag" "x"] score: opt.some(a + 6)}
+}
+
+#! Sums x - y over ps[i..n].
+fn sum_11(ps:Array<Record<x:Int y:Int>> i:Int n:Int acc:Int) Int {
+    match {
+        i == n { acc }
+        { sum_11(ps i + 1 n acc + ps.[i].x - ps.[i].y) }
+    }
+}
+
+#! Field chains, indexing, string calls and casts over a built record.
+fn use_11(a:Int) Int {
+    let r = mk_11(a)
+    let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
+    let s = sum_11(ps 0 3 0)
+    let label = str.concat(r.tags.[0] str.from(r.id))
+    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+}
+
+# group 12: arithmetic towers
+#! Polynomial over a b c with every binary precedence level and nested parentheses
+#! so the expression parser recurses deeply (group 12).
+fn poly_12(a:Int b:Int c:Int) Int {
+    let t1 = (a + b) * (c - 7) + a * b - c * 4
+    let t2 = -t1 + (a - (b - (c - (a - 3)))) * 2
+    let t3 = t2 * 3 - (t1 + t2) * (a - b) + -c
+    let t4 = ((((t1 - t2) * (t3 + 16)) - (a * (b + (c * (a - b))))) + -(t1 - -t3))
+    t1 + t2 - t3 + t4 # sum of the tower
+}
+
+#! Nested matches over & and | conditions and unary signed constants.
+fn pick_12(n:Int) Int {
+    let small = n < 7 & n > -7
+    let listed = n == 4 | n == 3 + 16
+    let huge = n > 1000 | n == 500
+    match {
+        small { n * 2 }
+        listed { n - 1 }
+        n >= 100 {
+            match {
+                huge { 1 }
+                { 2 + -n }
+            }
+        }
+        { -n }
+    }
+}
+
+#! Builds a record with nested record, array and optional fields.
+fn mk_12(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
+    {id: a pos: {x: a * 2 y: -a} tags: ["g12" "tag" "x"] score: opt.some(a + 7)}
+}
+
+#! Sums x - y over ps[i..n].
+fn sum_12(ps:Array<Record<x:Int y:Int>> i:Int n:Int acc:Int) Int {
+    match {
+        i == n { acc }
+        { sum_12(ps i + 1 n acc + ps.[i].x - ps.[i].y) }
+    }
+}
+
+#! Field chains, indexing, string calls and casts over a built record.
+fn use_12(a:Int) Int {
+    let r = mk_12(a)
+    let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
+    let s = sum_12(ps 0 3 0)
+    let label = str.concat(r.tags.[0] str.from(r.id))
+    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+}
+
+# group 13: arithmetic towers
+#! Polynomial over a b c with every binary precedence level and nested parentheses
+#! so the expression parser recurses deeply (group 13).
+fn poly_13(a:Int b:Int c:Int) Int {
+    let t1 = (a + b) * (c - 8) + a * b - c * 5
+    let t2 = -t1 + (a - (b - (c - (a - 4)))) * 2
+    let t3 = t2 * 3 - (t1 + t2) * (a - b) + -c
+    let t4 = ((((t1 - t2) * (t3 + 4)) - (a * (b + (c * (a - b))))) + -(t1 - -t3))
+    t1 + t2 - t3 + t4 # sum of the tower
+}
+
+#! Nested matches over & and | conditions and unary signed constants.
+fn pick_13(n:Int) Int {
+    let small = n < 8 & n > -8
+    let listed = n == 5 | n == 4 + 4
+    let huge = n > 1000 | n == 500
+    match {
+        small { n * 2 }
+        listed { n - 1 }
+        n >= 100 {
+            match {
+                huge { 1 }
+                { 2 + -n }
+            }
+        }
+        { -n }
+    }
+}
+
+#! Builds a record with nested record, array and optional fields.
+fn mk_13(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
+    {id: a pos: {x: a * 2 y: -a} tags: ["g13" "tag" "x"] score: opt.some(a + 8)}
+}
+
+#! Sums x - y over ps[i..n].
+fn sum_13(ps:Array<Record<x:Int y:Int>> i:Int n:Int acc:Int) Int {
+    match {
+        i == n { acc }
+        { sum_13(ps i + 1 n acc + ps.[i].x - ps.[i].y) }
+    }
+}
+
+#! Field chains, indexing, string calls and casts over a built record.
+fn use_13(a:Int) Int {
+    let r = mk_13(a)
+    let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
+    let s = sum_13(ps 0 3 0)
+    let label = str.concat(r.tags.[0] str.from(r.id))
+    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+}
+
+# group 14: arithmetic towers
+#! Polynomial over a b c with every binary precedence level and nested parentheses
+#! so the expression parser recurses deeply (group 14).
+fn poly_14(a:Int b:Int c:Int) Int {
+    let t1 = (a + b) * (c - 2) + a * b - c * 6
+    let t2 = -t1 + (a - (b - (c - (a - 5)))) * 2
+    let t3 = t2 * 3 - (t1 + t2) * (a - b) + -c
+    let t4 = ((((t1 - t2) * (t3 + 5)) - (a * (b + (c * (a - b))))) + -(t1 - -t3))
+    t1 + t2 - t3 + t4 # sum of the tower
+}
+
+#! Nested matches over & and | conditions and unary signed constants.
+fn pick_14(n:Int) Int {
+    let small = n < 2 & n > -2
+    let listed = n == 6 | n == 5 + 5
+    let huge = n > 1000 | n == 500
+    match {
+        small { n * 2 }
+        listed { n - 1 }
+        n >= 100 {
+            match {
+                huge { 1 }
+                { 2 + -n }
+            }
+        }
+        { -n }
+    }
+}
+
+#! Builds a record with nested record, array and optional fields.
+fn mk_14(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
+    {id: a pos: {x: a * 2 y: -a} tags: ["g14" "tag" "x"] score: opt.some(a + 2)}
+}
+
+#! Sums x - y over ps[i..n].
+fn sum_14(ps:Array<Record<x:Int y:Int>> i:Int n:Int acc:Int) Int {
+    match {
+        i == n { acc }
+        { sum_14(ps i + 1 n acc + ps.[i].x - ps.[i].y) }
+    }
+}
+
+#! Field chains, indexing, string calls and casts over a built record.
+fn use_14(a:Int) Int {
+    let r = mk_14(a)
+    let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
+    let s = sum_14(ps 0 3 0)
+    let label = str.concat(r.tags.[0] str.from(r.id))
+    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+}
+
+# group 15: arithmetic towers
+#! Polynomial over a b c with every binary precedence level and nested parentheses
+#! so the expression parser recurses deeply (group 15).
+fn poly_15(a:Int b:Int c:Int) Int {
+    let t1 = (a + b) * (c - 3) + a * b - c * 7
+    let t2 = -t1 + (a - (b - (c - (a - 1)))) * 2
+    let t3 = t2 * 3 - (t1 + t2) * (a - b) + -c
+    let t4 = ((((t1 - t2) * (t3 + 6)) - (a * (b + (c * (a - b))))) + -(t1 - -t3))
+    t1 + t2 - t3 + t4 # sum of the tower
+}
+
+#! Nested matches over & and | conditions and unary signed constants.
+fn pick_15(n:Int) Int {
+    let small = n < 3 & n > -3
+    let listed = n == 7 | n == 1 + 6
+    let huge = n > 1000 | n == 500
+    match {
+        small { n * 2 }
+        listed { n - 1 }
+        n >= 100 {
+            match {
+                huge { 1 }
+                { 2 + -n }
+            }
+        }
+        { -n }
+    }
+}
+
+#! Builds a record with nested record, array and optional fields.
+fn mk_15(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
+    {id: a pos: {x: a * 2 y: -a} tags: ["g15" "tag" "x"] score: opt.some(a + 3)}
+}
+
+#! Sums x - y over ps[i..n].
+fn sum_15(ps:Array<Record<x:Int y:Int>> i:Int n:Int acc:Int) Int {
+    match {
+        i == n { acc }
+        { sum_15(ps i + 1 n acc + ps.[i].x - ps.[i].y) }
+    }
+}
+
+#! Field chains, indexing, string calls and casts over a built record.
+fn use_15(a:Int) Int {
+    let r = mk_15(a)
+    let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
+    let s = sum_15(ps 0 3 0)
+    let label = str.concat(r.tags.[0] str.from(r.id))
+    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+}
+
+# group 16: arithmetic towers
+#! Polynomial over a b c with every binary precedence level and nested parentheses
+#! so the expression parser recurses deeply (group 16).
+fn poly_16(a:Int b:Int c:Int) Int {
+    let t1 = (a + b) * (c - 4) + a * b - c * 8
+    let t2 = -t1 + (a - (b - (c - (a - 2)))) * 2
+    let t3 = t2 * 3 - (t1 + t2) * (a - b) + -c
+    let t4 = ((((t1 - t2) * (t3 + 7)) - (a * (b + (c * (a - b))))) + -(t1 - -t3))
+    t1 + t2 - t3 + t4 # sum of the tower
+}
+
+#! Nested matches over & and | conditions and unary signed constants.
+fn pick_16(n:Int) Int {
+    let small = n < 4 & n > -4
+    let listed = n == 8 | n == 2 + 7
+    let huge = n > 1000 | n == 500
+    match {
+        small { n * 2 }
+        listed { n - 1 }
+        n >= 100 {
+            match {
+                huge { 1 }
+                { 2 + -n }
+            }
+        }
+        { -n }
+    }
+}
+
+#! Builds a record with nested record, array and optional fields.
+fn mk_16(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
+    {id: a pos: {x: a * 2 y: -a} tags: ["g16" "tag" "x"] score: opt.some(a + 4)}
+}
+
+#! Sums x - y over ps[i..n].
+fn sum_16(ps:Array<Record<x:Int y:Int>> i:Int n:Int acc:Int) Int {
+    match {
+        i == n { acc }
+        { sum_16(ps i + 1 n acc + ps.[i].x - ps.[i].y) }
+    }
+}
+
+#! Field chains, indexing, string calls and casts over a built record.
+fn use_16(a:Int) Int {
+    let r = mk_16(a)
+    let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
+    let s = sum_16(ps 0 3 0)
+    let label = str.concat(r.tags.[0] str.from(r.id))
+    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+}
+
+# group 17: arithmetic towers
+#! Polynomial over a b c with every binary precedence level and nested parentheses
+#! so the expression parser recurses deeply (group 17).
+fn poly_17(a:Int b:Int c:Int) Int {
+    let t1 = (a + b) * (c - 5) + a * b - c * 9
+    let t2 = -t1 + (a - (b - (c - (a - 3)))) * 2
+    let t3 = t2 * 3 - (t1 + t2) * (a - b) + -c
+    let t4 = ((((t1 - t2) * (t3 + 8)) - (a * (b + (c * (a - b))))) + -(t1 - -t3))
+    t1 + t2 - t3 + t4 # sum of the tower
+}
+
+#! Nested matches over & and | conditions and unary signed constants.
+fn pick_17(n:Int) Int {
+    let small = n < 5 & n > -5
+    let listed = n == 9 | n == 3 + 8
+    let huge = n > 1000 | n == 500
+    match {
+        small { n * 2 }
+        listed { n - 1 }
+        n >= 100 {
+            match {
+                huge { 1 }
+                { 2 + -n }
+            }
+        }
+        { -n }
+    }
+}
+
+#! Builds a record with nested record, array and optional fields.
+fn mk_17(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
+    {id: a pos: {x: a * 2 y: -a} tags: ["g17" "tag" "x"] score: opt.some(a + 5)}
+}
+
+#! Sums x - y over ps[i..n].
+fn sum_17(ps:Array<Record<x:Int y:Int>> i:Int n:Int acc:Int) Int {
+    match {
+        i == n { acc }
+        { sum_17(ps i + 1 n acc + ps.[i].x - ps.[i].y) }
+    }
+}
+
+#! Field chains, indexing, string calls and casts over a built record.
+fn use_17(a:Int) Int {
+    let r = mk_17(a)
+    let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
+    let s = sum_17(ps 0 3 0)
+    let label = str.concat(r.tags.[0] str.from(r.id))
+    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+}
+
+# group 18: arithmetic towers
+#! Polynomial over a b c with every binary precedence level and nested parentheses
+#! so the expression parser recurses deeply (group 18).
+fn poly_18(a:Int b:Int c:Int) Int {
+    let t1 = (a + b) * (c - 6) + a * b - c * 10
+    let t2 = -t1 + (a - (b - (c - (a - 4)))) * 2
+    let t3 = t2 * 3 - (t1 + t2) * (a - b) + -c
+    let t4 = ((((t1 - t2) * (t3 + 9)) - (a * (b + (c * (a - b))))) + -(t1 - -t3))
+    t1 + t2 - t3 + t4 # sum of the tower
+}
+
+#! Nested matches over & and | conditions and unary signed constants.
+fn pick_18(n:Int) Int {
+    let small = n < 6 & n > -6
+    let listed = n == 10 | n == 4 + 9
+    let huge = n > 1000 | n == 500
+    match {
+        small { n * 2 }
+        listed { n - 1 }
+        n >= 100 {
+            match {
+                huge { 1 }
+                { 2 + -n }
+            }
+        }
+        { -n }
+    }
+}
+
+#! Builds a record with nested record, array and optional fields.
+fn mk_18(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
+    {id: a pos: {x: a * 2 y: -a} tags: ["g18" "tag" "x"] score: opt.some(a + 6)}
+}
+
+#! Sums x - y over ps[i..n].
+fn sum_18(ps:Array<Record<x:Int y:Int>> i:Int n:Int acc:Int) Int {
+    match {
+        i == n { acc }
+        { sum_18(ps i + 1 n acc + ps.[i].x - ps.[i].y) }
+    }
+}
+
+#! Field chains, indexing, string calls and casts over a built record.
+fn use_18(a:Int) Int {
+    let r = mk_18(a)
+    let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
+    let s = sum_18(ps 0 3 0)
+    let label = str.concat(r.tags.[0] str.from(r.id))
+    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+}
+
+testing.assert(poly_0(1 2 3) == -389)
+testing.assert(pick_0(0) == 0)
+testing.assert(pick_0(150) == -148)
+testing.assert(use_0(1) == 8)
+testing.assert(poly_1(2 3 4) == -697)
+testing.assert(pick_1(4) == 3)
+testing.assert(pick_1(500) == 1)
+testing.assert(use_1(2) == 14)
+testing.assert(poly_2(3 4 5) == -1093)
+testing.assert(pick_2(9) == 8)
+testing.assert(pick_2(2000) == 1)
+testing.assert(use_2(3) == 20)
+testing.assert(poly_3(4 5 6) == -1577)
+testing.assert(pick_3(3) == 6)
+testing.assert(pick_3(153) == -151)
+testing.assert(use_3(4) == 26)
+testing.assert(poly_4(5 2 7) == -8389)
+testing.assert(pick_4(7) == 6)
+testing.assert(pick_4(500) == 1)
+testing.assert(use_4(5) == 32)
+testing.assert(poly_5(6 3 8) == -9951)
+testing.assert(pick_5(10) == 9)
+testing.assert(pick_5(2000) == 1)
+testing.assert(use_5(6) == 38)
+testing.assert(poly_6(7 4 3) == -18943)
+testing.assert(pick_6(1) == 2)
+testing.assert(pick_6(156) == -154)
+testing.assert(use_6(7) == 44)
+testing.assert(poly_7(8 5 4) == -3402)
+testing.assert(pick_7(10) == 9)
+testing.assert(pick_7(500) == 1)
+testing.assert(use_7(8) == 43)
+testing.assert(poly_8(9 2 5) == -96)
+testing.assert(pick_8(16) == 15)
+testing.assert(pick_8(2000) == 1)
+testing.assert(use_8(9) == 49)
+testing.assert(poly_9(1 3 6) == -37688)
+testing.assert(pick_9(4) == -4)
+testing.assert(pick_9(159) == -157)
+testing.assert(use_9(10) == 56)
+testing.assert(poly_10(2 4 7) == -39393)
+testing.assert(pick_10(13) == 12)
+testing.assert(pick_10(500) == 1)
+testing.assert(use_10(11) == 63)
+testing.assert(poly_11(3 5 8) == 138)
+testing.assert(pick_11(17) == 16)
+testing.assert(pick_11(2000) == 1)
+testing.assert(use_11(12) == 69)
+testing.assert(poly_12(4 2 3) == -6894)
+testing.assert(pick_12(2) == 4)
+testing.assert(pick_12(162) == -160)
+testing.assert(use_12(13) == 75)
+testing.assert(poly_13(5 3 4) == -10406)
+testing.assert(pick_13(5) == 10)
+testing.assert(pick_13(500) == 1)
+testing.assert(use_13(14) == 81)
+testing.assert(poly_14(6 4 5) == -2126)
+testing.assert(pick_14(10) == 9)
+testing.assert(pick_14(2000) == 1)
+testing.assert(use_14(15) == 80)
+testing.assert(poly_15(7 5 6) == -4448)
+testing.assert(pick_15(0) == 0)
+testing.assert(pick_15(165) == -163)
+testing.assert(use_15(16) == 86)
+testing.assert(poly_16(8 2 7) == 118)
+testing.assert(pick_16(8) == 7)
+testing.assert(pick_16(500) == 1)
+testing.assert(use_16(17) == 92)
+testing.assert(poly_17(9 3 8) == 338)
+testing.assert(pick_17(11) == 10)
+testing.assert(pick_17(2000) == 1)
+testing.assert(use_17(18) == 98)
+testing.assert(poly_18(1 4 3) == -14780)
+testing.assert(pick_18(3) == 6)
+testing.assert(pick_18(168) == -166)
+testing.assert(use_18(19) == 104)
