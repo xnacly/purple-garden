@@ -23,19 +23,6 @@ use purple_garden_runtime::Pkg;
 use purple_garden_shared::hash::FxBuildHasher;
 use purple_garden_std as pstd;
 
-#[derive(Default)]
-struct IdStore {
-    values: usize,
-}
-
-impl IdStore {
-    fn new_value(&mut self) -> Id {
-        let val = self.values;
-        self.values += 1;
-        Id(val as u32)
-    }
-}
-
 fn align_up(value: usize, align: usize) -> usize {
     debug_assert!(align.is_power_of_two());
     (value + align - 1) & !(align - 1)
@@ -46,7 +33,6 @@ struct LowerCtx<'lower, S: Allocator, I: Allocator> {
     func: Func<'lower, I>,
     /// current block
     block: Id,
-    id_store: IdStore,
     /// maps ast variable names to ssa values
     env: Map<&'lower str, Id, S>,
     /// `env` of every enclosing match arm, restored once the arm is lowered. Their values are still
@@ -59,7 +45,6 @@ impl<S: Allocator + Clone, I: Allocator + Clone> LowerCtx<'_, S, I> {
         Self {
             func: Func::new_in("", Id(0), [], None, ir),
             block: Id::default(),
-            id_store: IdStore::default(),
             env: Map::with_hasher_in(FxBuildHasher::default(), scratch.clone()),
             scopes: Vec::new_in(scratch),
         }
@@ -170,7 +155,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
         ty: ptype::Type<'lower>,
         make: impl FnOnce(TypeId<'lower>) -> Instr<'lower>,
     ) -> Id {
-        let id = self.ctx.id_store.new_value();
+        let id = self.ctx.func.new_id();
         self.emit(make(TypeId { id, ty }));
         id
     }
@@ -240,7 +225,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
     /// params stay in the order of `values`.
     fn enter_block(&mut self, block: Id, values: &[Id], result: Option<Id>) -> ParamsId {
         let mut params = Vec::with_capacity_in(values.len(), self.scratch.clone());
-        params.extend(values.iter().map(|_| self.ctx.id_store.new_value()));
+        params.extend(values.iter().map(|_| self.ctx.func.new_id()));
 
         let rebind = |id: &mut Id| {
             if let Ok(i) = values.binary_search(id) {
@@ -327,7 +312,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
         self.ctx.scopes.clone_from(&scopes);
 
         self.enter_block(decided, &values, None);
-        let result = self.ctx.id_store.new_value();
+        let result = self.ctx.func.new_id();
         self.emit(Instr::LoadConst {
             dst: TypeId {
                 id: result,
@@ -343,7 +328,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
             span,
         });
 
-        let result = self.ctx.id_store.new_value();
+        let result = self.ctx.func.new_id();
         let values = self.bound_values();
         self.enter_block(join, &values, Some(result));
         Ok(Some(result))
@@ -446,7 +431,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                         _ => unreachable!(),
                     };
 
-                let id = self.ctx.id_store.new_value();
+                let id = self.ctx.func.new_id();
                 self.emit(Instr::LoadConst {
                     dst: TypeId {
                         id,
@@ -528,7 +513,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     unreachable!()
                 };
 
-                let dst_id = self.ctx.id_store.new_value();
+                let dst_id = self.ctx.func.new_id();
                 let dst = TypeId {
                     id: dst_id,
                     ty: self.types.get(*id).cloned().unwrap(),
@@ -583,11 +568,11 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     return Ok(Some(dst_id));
                 }
                 let eq = TypeId {
-                    id: self.ctx.id_store.new_value(),
+                    id: self.ctx.func.new_id(),
                     ty: ptype::Type::Bool,
                 };
                 let no = TypeId {
-                    id: self.ctx.id_store.new_value(),
+                    id: self.ctx.func.new_id(),
                     ty: ptype::Type::Bool,
                 };
                 let (eq_id, no_id) = (eq.id, no.id);
@@ -628,7 +613,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                             ptype::Type::Double => (Const::Double(0u64), BinOp::DSub),
                             _ => unreachable!(),
                         };
-                        let zero_id = self.ctx.id_store.new_value();
+                        let zero_id = self.ctx.func.new_id();
                         self.emit(Instr::LoadConst {
                             dst: TypeId {
                                 id: zero_id,
@@ -638,7 +623,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                             span,
                         });
 
-                        let dst_id = self.ctx.id_store.new_value();
+                        let dst_id = self.ctx.func.new_id();
                         self.emit(Instr::Bin {
                             op: bin_op,
                             dst: TypeId {
@@ -696,7 +681,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 let mut func_params = Vec::with_capacity_in(args.len(), self.scratch.clone());
                 let fn_value_id = ast.value_id(node_id);
                 func_params.extend(args.iter().enumerate().map(|(i, (token, _))| {
-                    let id = self.ctx.id_store.new_value();
+                    let id = self.ctx.func.new_id();
                     let Type::Ident = token.t else {
                         unreachable!();
                     };
@@ -761,7 +746,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     a.push(id);
                 }
 
-                let dst_id = self.ctx.id_store.new_value();
+                let dst_id = self.ctx.func.new_id();
                 let mut dst = TypeId {
                     // this is a placeholder
                     ty: ptype::Type::Void,
@@ -926,7 +911,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     unreachable!()
                 };
 
-                let dst = self.ctx.id_store.new_value();
+                let dst = self.ctx.func.new_id();
                 let value = TypeId {
                     id: dst,
                     ty: self
@@ -1035,7 +1020,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
 
                 // Every arm passes its result and then its bound values in the order of the
                 // default's, so the join's params line up with every arm's args.
-                let result = self.ctx.id_store.new_value();
+                let result = self.ctx.func.new_id();
                 let values = self.bound_values();
                 self.enter_block(join, &values, Some(result));
                 Some(result)
@@ -1060,7 +1045,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 let layout = Layout::from_size_align(layout_size, layout_align)
                     .expect("array allocation layout");
 
-                let array_id = self.ctx.id_store.new_value();
+                let array_id = self.ctx.func.new_id();
                 self.emit(Instr::Alloc {
                     dst: TypeId { id: array_id, ty },
                     layout,
@@ -1068,7 +1053,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 });
 
                 // PERF: replace this with StoreImm
-                let len_id = self.ctx.id_store.new_value();
+                let len_id = self.ctx.func.new_id();
                 self.emit(Instr::LoadConst {
                     dst: TypeId {
                         id: len_id,
@@ -1098,7 +1083,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     unreachable!();
                 };
                 let layout = record_ty.layout();
-                let id = self.ctx.id_store.new_value();
+                let id = self.ctx.func.new_id();
                 self.emit(Instr::Alloc {
                     dst: TypeId { id, ty: record_ty },
                     layout,

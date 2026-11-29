@@ -46,7 +46,6 @@ pub fn inline<'c, 'f: 'c, F: Allocator + 'c, S: Allocator>(
     scratch: &mut Scratch<'_, S>,
 ) {
     scratch.reset();
-    let mut next = fun.next_id();
     let mut args = Vec::new_in(scratch.alloc());
     let mut body = Vec::new_in(scratch.alloc());
 
@@ -78,7 +77,7 @@ pub fn inline<'c, 'f: 'c, F: Allocator + 'c, S: Allocator>(
 
             // a callee param is the call's arg, every other callee id moves past the caller's
             let params = target.params(block.params);
-            let base = next;
+            let base = fun.reserve_ids(target.next_id());
             let rename = |id: &mut Id| {
                 *id = match params.iter().position(|p| p == id) {
                     Some(i) => args[i],
@@ -99,7 +98,6 @@ pub fn inline<'c, 'f: 'c, F: Allocator + 'c, S: Allocator>(
             );
             let mut ret = ret;
             rename(&mut ret);
-            next = base + target.next_id();
 
             purple_garden_shared::trace!(
                 "[opt::ir::inline] inlined f{} into {} as %v{}",
@@ -257,11 +255,35 @@ mod tests {
 
     /// Resolves only the inlinable `callees`, like the driver.
     fn run(fun: &mut ir::Func<'static>, callees: &[ir::Func<'static>]) {
+        count_ids(fun);
+        let callees: Vec<_> = callees
+            .iter()
+            .cloned()
+            .map(|mut f| {
+                count_ids(&mut f);
+                f
+            })
+            .collect();
         inline(
             fun,
             |id| callees.iter().find(|f| f.id == id && inlinable(f)),
             &mut Scratch::default(),
         );
+    }
+
+    /// The tests write their ids instead of minting them through [`ir::Func::new_id`].
+    fn count_ids(fun: &mut ir::Func<'static>) {
+        let end = fun
+            .blocks
+            .iter()
+            .flat_map(|b| {
+                let params = fun.params(b.params).iter().copied();
+                params.chain(b.instructions.iter().filter_map(ir::Func::def_of))
+            })
+            .map(|id| id.0 + 1)
+            .max()
+            .unwrap_or(0);
+        fun.reserve_ids(end.saturating_sub(fun.next_id()));
     }
 
     /// `fn f9(%v0) { %v1 = Call f{func}(%v0); %v2 = IAdd %v1, %v0; ret %v2 }` with `callees`
