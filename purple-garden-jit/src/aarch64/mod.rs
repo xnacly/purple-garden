@@ -19,7 +19,7 @@ pub fn compile_func<F: Allocator, S: std::alloc::Allocator, N: std::alloc::Alloc
     _func: &ir::Func<'_, F>,
     _: &mut Vec<u8, S>,
     _: &[(u32, u32)],
-    _: &std::collections::HashMap<ir::Const<'_>, u32>,
+    _: &std::collections::HashMap<ir::Const<'_>, u32, purple_garden_shared::hash::FxBuildHasher>,
     _: &[purple_garden_runtime::Value],
     _: &crate::Natives<N>,
     _: usize,

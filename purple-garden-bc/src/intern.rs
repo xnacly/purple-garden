@@ -2,9 +2,11 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::mem::MaybeUninit;
 
+use purple_garden_shared::hash::FxBuildHasher;
+
 #[derive(Debug, Clone)]
 pub struct Interner<T> {
-    pub map: HashMap<T, u32>,
+    pub map: HashMap<T, u32, FxBuildHasher>,
     next_id: u32,
 }
 
@@ -29,7 +31,7 @@ impl<'a> Interner<Cow<'a, str>> {
 impl<T: std::hash::Hash + Eq> Interner<T> {
     pub fn new() -> Self {
         Self {
-            map: HashMap::new(),
+            map: HashMap::default(),
             next_id: 0,
         }
     }

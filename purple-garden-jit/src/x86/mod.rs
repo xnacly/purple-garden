@@ -15,6 +15,7 @@
 
 mod encode;
 
+use purple_garden_shared::hash::FxBuildHasher;
 use std::{alloc::Allocator, collections::HashMap, ops::Range};
 
 use crate::{
@@ -92,7 +93,7 @@ pub fn compile_func<'ir, F: Allocator, S: Allocator + Clone, N: Allocator>(
     func: &ir::Func<'ir, F>,
     out: &mut Vec<u8, S>,
     liveness: &[(u32, u32)],
-    globals: &HashMap<ir::Const<'ir>, u32>,
+    globals: &HashMap<ir::Const<'ir>, u32, FxBuildHasher>,
     strings: &[Value],
     natives: &crate::Natives<N>,
     at: usize,
@@ -403,7 +404,7 @@ struct Lowering<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> {
     func: &'a ir::Func<'ir, F>,
     liveness: &'a [(u32, u32)],
     /// `vm.globals` slot of each constant.
-    globals: &'a HashMap<ir::Const<'ir>, u32>,
+    globals: &'a HashMap<ir::Const<'ir>, u32, FxBuildHasher>,
     /// `strings[slot]` is the final address of the string constant in `slot`.
     strings: &'a [Value],
     /// Entry points of the functions already compiled natively.
@@ -446,7 +447,7 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
     fn new(
         func: &'a ir::Func<'ir, F>,
         liveness: &'a [(u32, u32)],
-        globals: &'a HashMap<ir::Const<'ir>, u32>,
+        globals: &'a HashMap<ir::Const<'ir>, u32, FxBuildHasher>,
         strings: &'a [Value],
         natives: &'a crate::Natives<N>,
         ra: &'a mut Xralloc2<S>,
