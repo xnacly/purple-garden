@@ -3,6 +3,9 @@ use std::alloc::{Allocator, Global};
 
 use purple_garden_ir::ptype::Type;
 
+/// Indexed by [`TypeMap::insert`]
+const PRIMITIVES: [Type<'static>; 5] = [Type::Void, Type::Bool, Type::Int, Type::Double, Type::Str];
+
 /// Handle into the [`TypeMap`] arena, several slots may point at the same one
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TypeRef(u32);
@@ -27,9 +30,11 @@ impl<'t, A: Allocator + Clone> TypeMap<'t, A> {
     pub fn with_slots_in(slots: usize, alloc: A) -> Self {
         let mut slot_vec = Vec::with_capacity_in(slots, alloc.clone());
         slot_vec.resize(slots, None);
+        let mut arena = Vec::with_capacity_in(slots + PRIMITIVES.len(), alloc);
+        arena.extend_from_slice(&PRIMITIVES);
         Self {
             slots: slot_vec,
-            arena: Vec::with_capacity_in(slots, alloc),
+            arena,
         }
     }
 }
@@ -71,9 +76,17 @@ impl<'t, A: Allocator> TypeMap<'t, A> {
         self.slots[slot] = Some(r);
     }
 
+    /// Primitive types share their one copy at the front of the arena
     #[inline]
     pub fn insert(&mut self, slot: usize, ty: Type<'t>) -> TypeRef {
-        let r = self.alloc(ty);
+        let r = match ty {
+            Type::Void => TypeRef(0),
+            Type::Bool => TypeRef(1),
+            Type::Int => TypeRef(2),
+            Type::Double => TypeRef(3),
+            Type::Str => TypeRef(4),
+            ty => self.alloc(ty),
+        };
         self.bind(slot, r);
         r
     }
