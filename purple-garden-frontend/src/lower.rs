@@ -40,10 +40,10 @@ struct LowerCtx<'lower, S: Allocator, I: Allocator> {
     scopes: Vec<Map<&'lower str, Id, S>, S>,
 }
 
-impl<S: Allocator + Clone, I: Allocator + Clone> LowerCtx<'_, S, I> {
-    fn new_in(scratch: S, ir: I) -> Self {
+impl<'lower, S: Allocator + Clone, I: Allocator + Clone> LowerCtx<'lower, S, I> {
+    fn new_in(scratch: S, func: Func<'lower, I>) -> Self {
         Self {
-            func: Func::new_in("", Id(0), [], None, ir),
+            func,
             block: Id::default(),
             env: Map::with_hasher_in(FxBuildHasher::default(), scratch.clone()),
             scopes: Vec::new_in(scratch),
@@ -93,7 +93,7 @@ impl<S: Allocator + Clone> Lower<'_, Global, S> {
     #[must_use]
     pub fn new_in(scratch: S) -> Self {
         Self {
-            ctx: LowerCtx::new_in(scratch.clone(), Global),
+            ctx: LowerCtx::new_in(scratch.clone(), Func::new_in("", Id(0), [], None, Global)),
             functions: Vec::new(),
             root_nodes: 0,
             ir: Global,
@@ -659,11 +659,6 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 body,
                 ..
             } => {
-                let old_ctx = std::mem::replace(
-                    &mut self.ctx,
-                    LowerCtx::new_in(self.scratch.clone(), self.ir.clone()),
-                );
-
                 let id = Id(self.functions.len() as u32 + 1);
                 let Type::Ident = name.t else { unreachable!() };
                 let ident_name = name.text(ast.src);
@@ -678,29 +673,28 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 };
 
                 self.func_name_to_id.insert(ident_name, (id, ret));
-                let mut func_params = Vec::with_capacity_in(args.len(), self.scratch.clone());
+                let func =
+                    Func::new_in(ident_name, id, [], ret, self.ir.clone()).with_span(name.start);
+                let old_ctx =
+                    std::mem::replace(&mut self.ctx, LowerCtx::new_in(self.scratch.clone(), func));
+
                 let fn_value_id = ast.value_id(node_id);
-                func_params.extend(args.iter().enumerate().map(|(i, (token, _))| {
+                self.ctx.func.params.reserve(args.len());
+                for (i, (token, _)) in args.iter().enumerate() {
                     let id = self.ctx.func.new_id();
                     let Type::Ident = token.t else {
                         unreachable!();
                     };
                     let ident = token.text(ast.src);
                     self.ctx.env.insert(ident, id);
-                    TypeId {
-                        id,
-                        ty: self.types.get(fn_value_id + 1 + i).cloned().unwrap(),
-                    }
-                }));
-                let mut func = Func::new_in(ident_name, id, func_params, ret, self.ir.clone())
-                    .with_span(name.start);
+                    let ty = self.types.get(fn_value_id + 1 + i).cloned().unwrap();
+                    self.ctx.func.params.push(TypeId { id, ty });
+                }
                 // At most one block per two nodes. Small functions have one or two blocks, the
                 // estimate would only overshoot for them.
                 if self.root_nodes > 16 {
-                    func.blocks.reserve(self.root_nodes / 2 + 1);
+                    self.ctx.func.blocks.reserve(self.root_nodes / 2 + 1);
                 }
-
-                self.ctx.func = func;
 
                 // At most three instructions per four nodes, the arms of matches
                 // and branches take theirs into blocks of their own.
@@ -731,10 +725,8 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     });
                 }
 
-                let empty = Func::new_in("", Id(0), [], None, self.ir.clone());
-                self.functions
-                    .push(std::mem::replace(&mut self.ctx.func, empty));
-                self.ctx = old_ctx;
+                let ctx = std::mem::replace(&mut self.ctx, old_ctx);
+                self.functions.push(ctx.func);
                 None
             }
             Node::Call { target, args, id } => {
@@ -1120,7 +1112,10 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
         ir: J,
     ) -> Result<Vec<Func<'lower, J>, J>, Diagnostic> {
         Lower {
-            ctx: LowerCtx::new_in(self.scratch.clone(), ir.clone()),
+            ctx: LowerCtx::new_in(
+                self.scratch.clone(),
+                Func::new_in("", Id(0), [], None, ir.clone()),
+            ),
             functions: Vec::new_in(ir.clone()),
             root_nodes: 0,
             ir,
