@@ -136,8 +136,9 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
 
     fn advance(&mut self) -> Result<(), Diagnostic> {
         self.cur = self.lex.one();
-        self.diagnostics
-            .extend(std::mem::take(&mut self.lex.diagnostics));
+        if !self.lex.diagnostics.is_empty() {
+            self.diagnostics.append(&mut self.lex.diagnostics);
+        }
         Ok(())
     }
 
