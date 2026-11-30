@@ -408,8 +408,9 @@ impl PgFunction {
         };
 
         Ok(Some(quote! {
-            fn #eval_name<'args, 'c>(
+            fn #eval_name<'args, 'a, 'c>(
                 args: &'args [::purple_garden_ir::Const<'c>],
+                alloc_str: &'a dyn Fn(&str) -> &'c str,
             ) -> Option<::purple_garden_ir::Const<'c>> {
                 if args.len() != #argc {
                     return None;
@@ -796,13 +797,13 @@ fn const_arg_expr(ty: &Type, idx: usize) -> Option<TokenStream2> {
         }),
         Type::Path(path) if path_is_ident(path, "String") => Some(quote! {
             match args.get(#idx)? {
-                ::purple_garden_ir::Const::Str(v) => v.clone().into_owned(),
+                ::purple_garden_ir::Const::Str(v) => (*v).to_owned(),
                 _ => return None,
             }
         }),
         Type::Reference(reference) if is_str_ref(reference) => Some(quote! {
             match args.get(#idx)? {
-                ::purple_garden_ir::Const::Str(v) => v.as_ref(),
+                ::purple_garden_ir::Const::Str(v) => *v,
                 _ => return None,
             }
         }),
@@ -822,10 +823,10 @@ fn const_ret_expr(ty: &Type) -> Option<TokenStream2> {
             ::purple_garden_ir::Const::from(ret)
         }),
         Type::Path(path) if path_is_ident(path, "String") => Some(quote! {
-            ::purple_garden_ir::Const::from(ret)
+            ::purple_garden_ir::Const::Str(alloc_str(&ret))
         }),
         Type::Path(path) if path_is_ident(path, "Str") => Some(quote! {
-            ::purple_garden_ir::Const::from(ret.as_str().to_owned())
+            ::purple_garden_ir::Const::Str(alloc_str(ret.as_str()))
         }),
         Type::Reference(reference) if is_str_ref(reference) => Some(quote! {
             ::purple_garden_ir::Const::from(ret)

@@ -1,5 +1,6 @@
 use std::alloc::Allocator;
 
+use purple_garden_allocators::bump::Arena;
 use purple_garden_ir::Const;
 use purple_garden_runtime::op::Op;
 
@@ -12,7 +13,10 @@ mod bc;
 /// whole-program dead function elimination, only for programs run from their entry
 pub use ir::dce_functions;
 
-pub fn ir<'f, F: Allocator, S: Allocator>(ir: &mut [purple_garden_ir::Func<'f, F>], scratch: &S) {
+pub fn ir<'f, F: Arena + Clone + 'f, S: Allocator>(
+    ir: &mut [purple_garden_ir::Func<'f, F>],
+    scratch: &S,
+) {
     let mut scratch = ir::Scratch::new_in(scratch);
     // must only be indexed with [ir::Func::id]
     let mut function_consts = Vec::with_capacity_in(ir.len(), scratch.alloc());
@@ -128,9 +132,13 @@ pub fn bc(bc: &mut [Op]) {
 
 #[cfg(test)]
 mod tests {
+    use purple_garden_allocators::bump::BumpAlloc;
     use purple_garden_ir::{
         self as ir, BinOp, Block, Const, Id, Instr, Terminator, TypeId, ptype::Type,
     };
+
+    /// Folding places strings in the IR's arena, so the tests' functions live in one too
+    type Func = ir::Func<'static, &'static BumpAlloc>;
 
     fn int(id: u32) -> TypeId<'static> {
         TypeId {
@@ -140,27 +148,30 @@ mod tests {
     }
 
     /// `fn f{id}(%v0:Int) -> Int` with a single block of `instructions` returning `ret`.
-    fn func(id: u32, instructions: Vec<Instr<'static>>, ret: u32) -> ir::Func<'static> {
-        let mut fun = ir::Func::new("f", Id(id), vec![int(0)], Some(Type::Int));
+    fn func(id: u32, instructions: Vec<Instr<'static>>, ret: u32) -> Func {
+        let arena: &BumpAlloc = Box::leak(Box::new(BumpAlloc::new()));
+        let mut fun = ir::Func::new_in("f", Id(id), [int(0)], Some(Type::Int), arena);
         let params = fun.intern_params([Id(0)]);
-        fun.blocks = vec![Block {
+        let mut block = Vec::new_in(arena);
+        block.extend(instructions);
+        fun.blocks.push(Block {
             tombstone: false,
             id: Id(0),
             params,
-            instructions,
+            instructions: block,
             term: Some(Terminator::Return {
                 value: Some(Id(ret)),
                 span: 0,
             }),
-        }];
+        });
         fun
     }
 
     /// `fn f{id}(%v0) { ret f{callee}(%v0) + %v0 }`, the add keeps the call from being a tail call.
-    fn caller(id: u32, callee: u32) -> ir::Func<'static> {
+    fn caller(id: u32, callee: u32) -> Func {
         let mut fun = func(id, vec![], 2);
         let args = fun.intern_params([Id(0)]);
-        fun.blocks[0].instructions = vec![
+        fun.blocks[0].instructions.extend([
             Instr::Call {
                 dst: int(1),
                 func: Id(callee),
@@ -174,12 +185,12 @@ mod tests {
                 rhs: Id(0),
                 span: 0,
             },
-        ];
+        ]);
         fun
     }
 
     /// `%v0 + 1 + 1 + ...` with `n` ones, each loaded separately, `n` const folds to one add.
-    fn add_ones(id: u32, n: u32) -> ir::Func<'static> {
+    fn add_ones(id: u32, n: u32) -> Func {
         let mut instructions = vec![];
         let mut acc = 0;
         for i in 0..n {
@@ -201,7 +212,7 @@ mod tests {
         func(id, instructions, acc)
     }
 
-    fn calls(fun: &ir::Func<'static>) -> usize {
+    fn calls(fun: &Func) -> usize {
         fun.blocks
             .iter()
             .flat_map(|b| &b.instructions)
@@ -209,7 +220,7 @@ mod tests {
             .count()
     }
 
-    fn optimise(mut funcs: Vec<ir::Func<'static>>) -> Vec<ir::Func<'static>> {
+    fn optimise(mut funcs: Vec<Func>) -> Vec<Func> {
         super::ir(&mut funcs, &std::alloc::Global);
         funcs
     }

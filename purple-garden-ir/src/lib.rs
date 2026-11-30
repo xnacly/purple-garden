@@ -33,7 +33,12 @@ pub use crate::facts::Facts;
 use crate::ptype::Type;
 use purple_garden_shared::BuiltinFn;
 
-pub type ConstEvalFn = for<'args, 'c> fn(&'args [Const<'c>]) -> Option<Const<'c>>;
+/// Folds a pure builtin over constant args, a string it produces is placed with the passed
+/// allocator, so it lives as long as the IR
+pub type ConstEvalFn = for<'args, 'a, 'c> fn(
+    &'args [Const<'c>],
+    &'a dyn std::ops::Fn(&str) -> &'c str,
+) -> Option<Const<'c>>;
 
 /// A builtin's entry for native code, erased: SysV `extern "C"` taking the vm first, Double
 /// arguments and result as `f64` and everything else as one `Value` word

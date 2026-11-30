@@ -244,7 +244,7 @@ mod tests {
                             id: Id(100 + k),
                             ty: Type::Str,
                         },
-                        value: Const::Str(s.into()),
+                        value: Const::Str(s),
                         span: 0,
                     }],
                     Terminator::BranchCmp {
@@ -344,7 +344,7 @@ mod tests {
     }
 
     fn s(s: &'static str) -> Const<'static> {
-        Const::Str(s.into())
+        Const::Str(s)
     }
 
     #[test]
