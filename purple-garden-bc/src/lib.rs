@@ -614,6 +614,26 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
                     rhs,
                     target: self.labels[target as usize],
                 },
+                Op::JmpILt { lhs, rhs, target } => Op::JmpILt {
+                    lhs,
+                    rhs,
+                    target: self.labels[target as usize],
+                },
+                Op::JmpIGe { lhs, rhs, target } => Op::JmpIGe {
+                    lhs,
+                    rhs,
+                    target: self.labels[target as usize],
+                },
+                Op::JmpDNLt { lhs, rhs, target } => Op::JmpDNLt {
+                    lhs,
+                    rhs,
+                    target: self.labels[target as usize],
+                },
+                Op::JmpDNLe { lhs, rhs, target } => Op::JmpDNLe {
+                    lhs,
+                    rhs,
+                    target: self.labels[target as usize],
+                },
                 Op::Jmp { target } => Op::Jmp {
                     target: self.labels[target as usize],
                 },
@@ -950,15 +970,39 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
                 no,
                 ..
             } => {
-                let ir::BinOp::SEq = op else {
-                    unreachable!("branch_cmp only emits supported comparison ops");
-                };
                 let lhs = self.ensure_register(*lhs);
                 let rhs = self.ensure_register(*rhs);
-                self.branch(fun, *yes, *no, next_block, |target| Op::JmpSNe {
-                    lhs,
-                    rhs,
-                    target,
+                // jumps to `no`, so on the negated comparison, `a > b` is `b < a`
+                let op = *op;
+                self.branch(fun, *yes, *no, next_block, |target| match op {
+                    ir::BinOp::IEq | ir::BinOp::BEq | ir::BinOp::SEq => {
+                        Op::JmpSNe { lhs, rhs, target }
+                    }
+                    ir::BinOp::ILt => Op::JmpIGe { lhs, rhs, target },
+                    ir::BinOp::IGe => Op::JmpILt { lhs, rhs, target },
+                    ir::BinOp::IGt => Op::JmpIGe {
+                        lhs: rhs,
+                        rhs: lhs,
+                        target,
+                    },
+                    ir::BinOp::ILe => Op::JmpILt {
+                        lhs: rhs,
+                        rhs: lhs,
+                        target,
+                    },
+                    ir::BinOp::DLt => Op::JmpDNLt { lhs, rhs, target },
+                    ir::BinOp::DLe => Op::JmpDNLe { lhs, rhs, target },
+                    ir::BinOp::DGt => Op::JmpDNLt {
+                        lhs: rhs,
+                        rhs: lhs,
+                        target,
+                    },
+                    ir::BinOp::DGe => Op::JmpDNLe {
+                        lhs: rhs,
+                        rhs: lhs,
+                        target,
+                    },
+                    _ => unreachable!("branch_cmp only emits comparisons"),
                 });
             }
             ir::Terminator::Switch {
@@ -1400,7 +1444,11 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
                 | Op::JmpEqI { target, .. }
                 | Op::JmpNeI { target, .. }
                 | Op::JmpSEq { target, .. }
-                | Op::JmpSNe { target, .. } => {
+                | Op::JmpSNe { target, .. }
+                | Op::JmpILt { target, .. }
+                | Op::JmpIGe { target, .. }
+                | Op::JmpDNLt { target, .. }
+                | Op::JmpDNLe { target, .. } => {
                     *target = old_to_new[*target as usize];
                 }
                 Op::Call { func, .. } | Op::Tail { func } => {

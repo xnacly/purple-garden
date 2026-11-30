@@ -169,7 +169,11 @@ impl<'dis, S: std::alloc::Allocator + Clone, A: std::alloc::Allocator + Clone>
                 | Op::JmpEqI { target, .. }
                 | Op::JmpNeI { target, .. }
                 | Op::JmpSEq { target, .. }
-                | Op::JmpSNe { target, .. } => std::slice::from_ref(target),
+                | Op::JmpSNe { target, .. }
+                | Op::JmpILt { target, .. }
+                | Op::JmpIGe { target, .. }
+                | Op::JmpDNLt { target, .. }
+                | Op::JmpDNLe { target, .. } => std::slice::from_ref(target),
                 Op::Switch { table, .. } => &self.switch_tables[*table as usize].targets[..],
                 _ => continue,
             };
@@ -294,6 +298,22 @@ impl<'dis, S: std::alloc::Allocator + Clone, A: std::alloc::Allocator + Clone>
                 ),
                 Op::JmpSNe { lhs, rhs, target } => format!(
                     "jmpsne r{lhs}, r{rhs}, {target:04x} <{}>",
+                    target_label(*target, cur_func)
+                ),
+                Op::JmpILt { lhs, rhs, target } => format!(
+                    "jmpilt r{lhs}, r{rhs}, {target:04x} <{}>",
+                    target_label(*target, cur_func)
+                ),
+                Op::JmpIGe { lhs, rhs, target } => format!(
+                    "jmpige r{lhs}, r{rhs}, {target:04x} <{}>",
+                    target_label(*target, cur_func)
+                ),
+                Op::JmpDNLt { lhs, rhs, target } => format!(
+                    "jmpdnlt r{lhs}, r{rhs}, {target:04x} <{}>",
+                    target_label(*target, cur_func)
+                ),
+                Op::JmpDNLe { lhs, rhs, target } => format!(
+                    "jmpdnle r{lhs}, r{rhs}, {target:04x} <{}>",
                     target_label(*target, cur_func)
                 ),
                 Op::Lookup {

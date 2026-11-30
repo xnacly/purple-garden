@@ -917,6 +917,27 @@ mod ops {
         assert!(!vm.r[6].as_bool());
     }
 
+    /// `!(a < b)` is not `a >= b`: NaN compares false, so the negated jump is taken.
+    #[test]
+    fn double_not_less_jumps_on_nan() {
+        let mut vm = Vm::new(VmConfig::default());
+        vm.globals = Box::new([Value::from(f64::NAN), Value::from(1.0_f64)]);
+        vm.bytecode = packed([
+            Op::LoadG { dst: 0, idx: 0 },
+            Op::LoadG { dst: 1, idx: 1 },
+            Op::LoadI { dst: 2, value: 0 },
+            Op::JmpDNLt {
+                lhs: 0,
+                rhs: 1,
+                target: 5,
+            },
+            Op::LoadI { dst: 2, value: 1 },
+            Op::Halt,
+        ]);
+        vm.run::<false>(&[]).unwrap();
+        assert_eq!(vm.r[2].as_int(), 0);
+    }
+
     #[test]
     fn call_ret_roundtrip() {
         // Callee at pc=4 sets r1 = 7, returns. Caller calls it, then writes r2 = 99.

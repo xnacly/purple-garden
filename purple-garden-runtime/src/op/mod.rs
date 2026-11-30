@@ -254,8 +254,33 @@ ops! {
         rhs: u8,
         target: u16,
     },
-    /// Conditional jump: branch when `r[lhs] != r[rhs]` by string content.
+    /// Conditional jump: branch when `r[lhs] != r[rhs]` by string content. Strings are
+    /// interned, so that is comparing the words, which makes it the Int and Bool `!=` too.
     JmpSNe {
+        lhs: u8,
+        rhs: u8,
+        target: u16,
+    },
+    /// Conditional jump: branch when `r[lhs] < r[rhs]` as Ints.
+    JmpILt {
+        lhs: u8,
+        rhs: u8,
+        target: u16,
+    },
+    /// Conditional jump: branch when `r[lhs] >= r[rhs]` as Ints.
+    JmpIGe {
+        lhs: u8,
+        rhs: u8,
+        target: u16,
+    },
+    /// Conditional jump: branch when `!(r[lhs] < r[rhs])` as Doubles, also when either is NaN.
+    JmpDNLt {
+        lhs: u8,
+        rhs: u8,
+        target: u16,
+    },
+    /// Conditional jump: branch when `!(r[lhs] <= r[rhs])` as Doubles, also when either is NaN.
+    JmpDNLe {
         lhs: u8,
         rhs: u8,
         target: u16,

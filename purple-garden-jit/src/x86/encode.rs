@@ -67,6 +67,14 @@ pub enum Cond {
     AboveEq,
     /// Unsigned `<`, the carry flag is set.
     Below,
+    /// Unsigned `>`, carry and zero flag are clear.
+    Above,
+    /// Unsigned `<=`, the carry or zero flag is set.
+    BelowEq,
+    Less,
+    GreaterEq,
+    LessEq,
+    Greater,
 }
 
 impl Cond {
@@ -77,6 +85,12 @@ impl Cond {
             Cond::NotZero => Cond::Zero,
             Cond::AboveEq => Cond::Below,
             Cond::Below => Cond::AboveEq,
+            Cond::Above => Cond::BelowEq,
+            Cond::BelowEq => Cond::Above,
+            Cond::Less => Cond::GreaterEq,
+            Cond::GreaterEq => Cond::Less,
+            Cond::LessEq => Cond::Greater,
+            Cond::Greater => Cond::LessEq,
             Cond::Always => unreachable!("an unconditional jump has no inverse"),
         }
     }
@@ -91,6 +105,12 @@ pub fn jump<A: Allocator>(code: &mut Vec<u8, A>, cond: Cond) -> usize {
         Cond::NotZero => code.extend_from_slice(&[0x0f, 0x85]),
         Cond::AboveEq => code.extend_from_slice(&[0x0f, 0x83]),
         Cond::Below => code.extend_from_slice(&[0x0f, 0x82]),
+        Cond::Above => code.extend_from_slice(&[0x0f, 0x87]),
+        Cond::BelowEq => code.extend_from_slice(&[0x0f, 0x86]),
+        Cond::Less => code.extend_from_slice(&[0x0f, 0x8c]),
+        Cond::GreaterEq => code.extend_from_slice(&[0x0f, 0x8d]),
+        Cond::LessEq => code.extend_from_slice(&[0x0f, 0x8e]),
+        Cond::Greater => code.extend_from_slice(&[0x0f, 0x8f]),
     }
     let rel = code.len();
     code.extend_from_slice(&[0; 4]);
@@ -1303,9 +1323,21 @@ mod tests {
         assert_eq!(enc(Insn::JmpReg { reg: R11 }), [0x41, 0xff, 0xe3]); // jmp r11
 
         let mut code = Vec::new();
-        jump(&mut code, Cond::AboveEq);
-        jump(&mut code, Cond::Below);
-        assert_eq!(code, [0x0f, 0x83, 0, 0, 0, 0, 0x0f, 0x82, 0, 0, 0, 0]); // jae, jb
+        for cond in [
+            Cond::AboveEq,
+            Cond::Below,
+            Cond::Above,
+            Cond::BelowEq,
+            Cond::Less,
+            Cond::GreaterEq,
+            Cond::LessEq,
+            Cond::Greater,
+        ] {
+            jump(&mut code, cond);
+        }
+        // jae, jb, ja, jbe, jl, jge, jle, jg
+        let ops: Vec<u8> = code.chunks(6).map(|jcc| jcc[1]).collect();
+        assert_eq!(ops, [0x83, 0x82, 0x87, 0x86, 0x8c, 0x8d, 0x8e, 0x8f]);
     }
 
     #[test]

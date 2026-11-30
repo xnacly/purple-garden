@@ -1842,7 +1842,7 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
                 );
             }
             ir::Terminator::BranchCmp {
-                op: BinOp::SEq,
+                op,
                 lhs,
                 rhs,
                 yes: (yes, yes_params),
@@ -1855,17 +1855,36 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
                 let no_dst = func.params(func.blocks[no.0 as usize].params);
 
                 let lhs = self.ensure_register(*lhs);
-                let lhs = self.gpr(lhs);
                 let rhs = self.ensure_register(*rhs);
-                let rhs = self.gpr(rhs);
-                // Strings are interned: equal contents share one pointer.
-                self.emit(Insn::Cmp { lhs, rhs });
-                self.branch(
-                    Cond::Zero,
-                    (*yes, yes_src, yes_dst),
-                    (*no, no_src, no_dst),
-                    next,
-                );
+                let cond = match op {
+                    // like the Bin lowering: `<` and `<=` swapped, so NaN takes the no edge
+                    BinOp::DLt | BinOp::DLe | BinOp::DGt | BinOp::DGe => {
+                        let (lhs, rhs) = (self.xmm(lhs), self.xmm(rhs));
+                        let (lhs, rhs) = if matches!(op, BinOp::DLt | BinOp::DLe) {
+                            (rhs, lhs)
+                        } else {
+                            (lhs, rhs)
+                        };
+                        self.emit(Insn::Ucomisd { lhs, rhs });
+                        match op {
+                            BinOp::DLt | BinOp::DGt => Cond::Above,
+                            _ => Cond::AboveEq,
+                        }
+                    }
+                    // Strings are interned: equal contents share one pointer.
+                    _ => {
+                        let (lhs, rhs) = (self.gpr(lhs), self.gpr(rhs));
+                        self.emit(Insn::Cmp { lhs, rhs });
+                        match op {
+                            BinOp::ILt => Cond::Less,
+                            BinOp::ILe => Cond::LessEq,
+                            BinOp::IGt => Cond::Greater,
+                            BinOp::IGe => Cond::GreaterEq,
+                            _ => Cond::Zero,
+                        }
+                    }
+                };
+                self.branch(cond, (*yes, yes_src, yes_dst), (*no, no_src, no_dst), next);
             }
             ir::Terminator::Tail {
                 func: callee, args, ..

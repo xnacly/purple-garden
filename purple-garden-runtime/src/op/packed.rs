@@ -320,7 +320,11 @@ impl super::Op {
 
                     // rrt16
                     crate::op::Op::JmpSEq { lhs, rhs, target }
-                    | crate::op::Op::JmpSNe { lhs, rhs, target } => {
+                    | crate::op::Op::JmpSNe { lhs, rhs, target }
+                    | crate::op::Op::JmpILt { lhs, rhs, target }
+                    | crate::op::Op::JmpIGe { lhs, rhs, target }
+                    | crate::op::Op::JmpDNLt { lhs, rhs, target }
+                    | crate::op::Op::JmpDNLe { lhs, rhs, target } => {
                         encode_packed!(rrt16, lhs, rhs, target)
                     }
 
