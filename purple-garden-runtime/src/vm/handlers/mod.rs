@@ -144,7 +144,7 @@ mod rru16;
 mod rt16;
 mod ru21;
 mod t16;
-mod u16k1;
+pub(crate) mod u16k1;
 mod u26;
 mod u5u16;
 

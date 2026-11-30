@@ -12,7 +12,7 @@ use std::{
 
 mod alloc;
 mod config;
-mod handlers;
+pub(crate) mod handlers;
 
 pub use config::{VmConfig, frames_in};
 

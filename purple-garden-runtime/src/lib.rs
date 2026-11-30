@@ -26,16 +26,16 @@ pub const REGISTER_COUNT: usize = 32;
 
 pub use crate::anomaly::Anomaly;
 pub use crate::gc::{AllocType, Gc, Metadata};
-#[cfg(target_arch = "x86_64")]
-pub use crate::jit_helpers::jit_abort;
 pub use crate::jit_helpers::{
-    enter_native, enter_native_double, jit_alloc, jit_trap_assert, jit_trap_div_zero,
-    jit_trap_stack_overflow,
+    jit_alloc, jit_trap_assert, jit_trap_div_zero, jit_trap_stack_overflow,
 };
 pub use crate::value::{
     FromVm, IntoVm, PgType, Slot, Str, Value, alloc_record, copy_record, decode_record_field,
     encode_record_field,
 };
+#[cfg(target_arch = "x86_64")]
+pub use crate::vm::handlers::u16k1::jit_abort;
+pub use crate::vm::handlers::u16k1::{enter_native, enter_native_double};
 pub use crate::vm::{
     CallFrame, DebugInfo, NATIVE_ENTRY_RSP_OFFSET, NATIVE_STACK_LIMIT_OFFSET, Vm, VmConfig,
 };
