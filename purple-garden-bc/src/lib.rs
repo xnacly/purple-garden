@@ -126,6 +126,9 @@ pub struct Cc<'cc, S: Allocator + Clone = Global, A: Allocator + Clone = Global>
     arg_hints: Vec<Option<u8>, S>,
     /// Per row, the registers holding values still needed after it. Only filled for calls.
     live_across: Vec<u64, S>,
+    /// Per value, the first call taking it as an argument: its row, the argument's index and the
+    /// call's window reach, see [`Cc::window_hint`].
+    window_args: Vec<Option<(u32, u8, u8)>, S>,
     /// Slots past the allocator's the function saves registers to around calls whose window
     /// doesn't fit, see [`Cc::open_window`].
     save_slots: u16,
@@ -210,6 +213,7 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
             live_set: Vec::new_in(scratch.clone()),
             arg_hints: Vec::new_in(scratch.clone()),
             live_across: Vec::new_in(scratch.clone()),
+            window_args: Vec::new_in(scratch.clone()),
             save_slots: 0,
             scratch_pairs: Vec::new_in(scratch.clone()),
             jit: purple_garden_jit::Jit::new_in(scratch),
@@ -308,6 +312,33 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
             0,
         );
 
+        self.window_args.clear();
+        self.window_args.resize(ids, None);
+        let mut pos = 0;
+        for block in fun.blocks.iter().filter(|b| !b.tombstone) {
+            pos += 1;
+            for instruction in &block.instructions {
+                if let Some(reach) = window_reach(fun, instruction) {
+                    let args = match instruction {
+                        ir::Instr::Call { args, .. } | ir::Instr::Sys { args, .. } => {
+                            fun.params(*args)
+                        }
+                        ir::Instr::Bin { lhs, rhs, .. } => &[*lhs, *rhs][..],
+                        ir::Instr::Un { src, .. } => std::slice::from_ref(src),
+                        _ => &[],
+                    };
+                    for (i, arg) in args.iter().enumerate() {
+                        let first = &mut self.window_args[arg.0 as usize];
+                        if first.is_none() {
+                            *first = Some((pos, i as u8, reach));
+                        }
+                    }
+                }
+                pos += 1;
+            }
+            pos += 1;
+        }
+
         let mut pos = 0;
         for (idx, block) in fun.blocks.iter().enumerate() {
             if block.tombstone {
@@ -338,10 +369,11 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
                         .fold(0, |mask, reg| mask | 1 << reg.num());
                 }
                 if let Some(dst) = Func::def_of(instruction) {
-                    // a call returns at its window's base
-                    let base =
-                        reach.map(|reach| window_base(self.live_across[pos as usize], reach));
-                    self.alloc(dst, pos, base);
+                    // a call returns at its window's base, an argument goes to its call's window
+                    let hint = reach
+                        .map(|reach| window_base(self.live_across[pos as usize], reach))
+                        .or_else(|| self.window_hint(dst));
+                    self.alloc(dst, pos, hint);
                 }
                 pos += 1;
             }
@@ -377,6 +409,21 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
             }
             pos += 1;
         }
+    }
+
+    /// The register of `id` in the window of the first call taking it as an argument, if it dies
+    /// there. The window's base is predicted from the values allocated so far that outlive the
+    /// call, one defined later may still push it up.
+    fn window_hint(&self, id: Id) -> Option<u8> {
+        let (call, i, reach) = self.window_args[id.0 as usize]?;
+        if self.live_set[id.0 as usize].1 > call {
+            return None;
+        }
+        let live = self
+            .regalloc
+            .live_after(call)
+            .fold(0, |mask, reg| mask | 1 << reg.num());
+        Some(window_base(live, reach) + i)
     }
 
     /// Allocate `id` at `at`, preferring `hint` over its arg hint.
