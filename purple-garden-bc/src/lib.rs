@@ -325,21 +325,23 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
                         continue;
                     }
                 }
-                self.alloc(param, pos);
+                self.alloc(param, pos, None);
             }
             pos += 1;
 
             for instruction in &block.instructions {
-                if matches!(instruction, ir::Instr::Call { .. } | ir::Instr::Sys { .. })
-                    || called_instead(instruction).is_some()
-                {
+                let reach = window_reach(fun, instruction);
+                if reach.is_some() {
                     self.live_across[pos as usize] = self
                         .regalloc
                         .live_after(pos)
                         .fold(0, |mask, reg| mask | 1 << reg.num());
                 }
                 if let Some(dst) = Func::def_of(instruction) {
-                    self.alloc(dst, pos);
+                    // a call returns at its window's base
+                    let base =
+                        reach.map(|reach| window_base(self.live_across[pos as usize], reach));
+                    self.alloc(dst, pos, base);
                 }
                 pos += 1;
             }
@@ -377,10 +379,11 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
         }
     }
 
-    fn alloc(&mut self, id: Id, at: u32) -> Location {
+    /// Allocate `id` at `at`, preferring `hint` over its arg hint.
+    fn alloc(&mut self, id: Id, at: u32, hint: Option<u8>) -> Location {
         let (start, end) = self.live_set[id.0 as usize];
         assert!(start != u32::MAX, "%v{} has no live interval", id.0);
-        match self.arg_hints[id.0 as usize] {
+        match hint.or(self.arg_hints[id.0 as usize]) {
             Some(hint) => self
                 .regalloc
                 .alloc_with_hint(id, Class::Gpr, at, end, Reg::Gpr(hint)),
@@ -709,7 +712,9 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
             argc: args.len() as u8,
             base,
         });
-        self.emit(Op::Mov { dst, src: base });
+        if dst != base {
+            self.emit(Op::Mov { dst, src: base });
+        }
         self.close_window(saved);
     }
 
@@ -1279,7 +1284,9 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
                         base,
                     },
                 });
-                self.emit(Op::Mov { dst, src: base });
+                if dst != base {
+                    self.emit(Op::Mov { dst, src: base });
+                }
                 self.close_window(saved);
             }
             ir::Instr::Sys { dst, fun, args, .. } => {
@@ -1566,6 +1573,18 @@ impl Default for Cc<'_> {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// How many registers past its base the window of a call-shaped `i` reaches: its args, at least
+/// its result.
+fn window_reach<F: Allocator>(fun: &Func<'_, F>, i: &ir::Instr<'_>) -> Option<u8> {
+    let argc = match i {
+        ir::Instr::Call { args, .. } | ir::Instr::Sys { args, .. } => fun.params(*args).len(),
+        ir::Instr::Bin { .. } if called_instead(i).is_some() => 2,
+        ir::Instr::Un { .. } if called_instead(i).is_some() => 1,
+        _ => return None,
+    };
+    Some(argc.max(1) as u8)
 }
 
 /// The base of a window reaching `reach` registers: above every register in `live`, or as high
