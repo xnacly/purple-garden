@@ -2,7 +2,7 @@ use std::alloc::Allocator;
 
 use purple_garden_ir::{self as ir, BinOp, Instr, Terminator};
 
-/// Fuse `IEq`-with-immediate and `SEq` branch conditions into
+/// Fuse `IEq`-with-immediate and register-register comparison branch conditions into
 /// `BranchCmpImm` / `BranchCmp`.
 ///
 /// This removes the boolean-producing compare, so it only fires when the
@@ -59,7 +59,18 @@ pub fn branch_cmp<F: Allocator, S: Allocator>(
                         },
                     )),
                     Instr::Bin {
-                        op: BinOp::SEq,
+                        op:
+                            op @ (BinOp::IEq
+                            | BinOp::ILt
+                            | BinOp::ILe
+                            | BinOp::IGt
+                            | BinOp::IGe
+                            | BinOp::DLt
+                            | BinOp::DLe
+                            | BinOp::DGt
+                            | BinOp::DGe
+                            | BinOp::BEq
+                            | BinOp::SEq),
                         dst,
                         lhs,
                         rhs,
@@ -67,7 +78,7 @@ pub fn branch_cmp<F: Allocator, S: Allocator>(
                     } if dst.id == cond => Some((
                         idx,
                         Terminator::BranchCmp {
-                            op: BinOp::SEq,
+                            op: *op,
                             lhs: *lhs,
                             rhs: *rhs,
                             yes,

@@ -6,6 +6,7 @@ pub(super) unsafe fn switch<const B: bool>(
     code: *const Packed,
     pc: usize,
     op: Packed,
+    regs: R,
 ) -> usize {
     unsafe {
         let (subject, kind, table) = op.rk1u20();
@@ -14,7 +15,7 @@ pub(super) unsafe fn switch<const B: bool>(
         // address in the string pool, an int key its value. Wrapping keeps a subject
         // below `first` huge, so the bounds check below rejects it along with those
         // past the end.
-        let offset = r!(vm, subject).0.wrapping_sub(table.first);
+        let offset = r!(regs, subject).0.wrapping_sub(table.first);
         // Pool strings sit ALIGN bytes apart, one slot each.
         let slot = match kind {
             SwitchKind::Str => offset / string::ALIGN as u64,
@@ -23,8 +24,8 @@ pub(super) unsafe fn switch<const B: bool>(
         // Slots between keys hold the default's pc; outside the
         // table, fall through to the `jmp default` after this op.
         if let Some(&target) = table.targets.get(slot as usize) {
-            next!(vm, code, target as usize);
+            next!(vm, regs, code, target as usize);
         }
-        next!(vm, code, pc.wrapping_add(1))
+        next!(vm, regs, code, pc.wrapping_add(1))
     }
 }
