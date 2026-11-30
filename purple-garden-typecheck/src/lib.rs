@@ -8,7 +8,7 @@ mod typedefs;
 use std::alloc::Allocator;
 
 use purple_garden_allocators::bump::Arena;
-use purple_garden_frontend::typemap::{TypeMap, TypeRef};
+use purple_garden_frontend::typemap::TypeMap;
 use purple_garden_frontend::{
     ast::{Ast, Node, NodeId},
     diagnostic::{Diagnostic, Span},
@@ -34,10 +34,6 @@ pub struct Typechecker<'a, 't, B: Arena, S: Allocator> {
     /// id holds `Void` for results without a node of their own, see [`Self::void`]
     map: TypeMap<'t, &'t B>,
     void: usize,
-    /// scope stack; innermost frame last; lookups walk from top to bottom. Bindings point at
-    /// the arena entry of the expression that produced them, `None` for a poisoned binding, its
-    /// uses stay silent
-    env: Vec<Map<&'t str, Option<TypeRef>, &'a S>, &'a S>,
     /// map a function name to its type(s)
     functions: Map<&'t str, FunctionType<'t>, &'t B>,
     /// map a pkg name to a map of its public method names to overload groups
@@ -58,7 +54,6 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
             ast,
             map: TypeMap::with_slots_in(ast.values + 1, arena),
             void: ast.values,
-            env: Vec::new_in(scratch),
             functions: Map::with_hasher_in(FxBuildHasher::default(), arena),
             packages: Map::with_hasher_in(FxBuildHasher::default(), scratch),
             pkg_cache: Map::with_hasher_in(FxBuildHasher::default(), scratch),
@@ -69,8 +64,6 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
             scratch,
         };
         s.map.insert(s.void, Type::Void);
-        s.env
-            .push(Map::with_hasher_in(FxBuildHasher::default(), scratch));
         s
     }
 
@@ -90,18 +83,6 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
     pub fn with_stdlib(mut self, stdlib: &'t [Pkg]) -> Self {
         self.stdlib = stdlib;
         self
-    }
-
-    fn env_get(&self, k: &str) -> Option<Option<TypeRef>> {
-        self.env
-            .iter()
-            .rev()
-            .find_map(|frame| frame.get(k))
-            .copied()
-    }
-
-    fn env_insert(&mut self, k: &'t str, v: Option<TypeRef>) {
-        self.env.last_mut().unwrap().insert(k, v);
     }
 
     fn resolve_pkg(&mut self, query: &'t str) -> Option<&'t Pkg> {
@@ -432,13 +413,10 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
     }
 
     fn block_type(&mut self, nodes: &[NodeId]) -> TcType {
-        self.env
-            .push(Map::with_hasher_in(FxBuildHasher::default(), self.scratch));
         let mut last_type = TcType::Known(self.void);
         for &node in nodes {
             last_type = self.node(node);
         }
-        self.env.pop();
         last_type
     }
 
@@ -781,7 +759,7 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
                 let t = purple_garden_frontend::type_from_atom_token_type(&raw.t);
                 self.set_known(*id, t)
             }
-            Node::Ident { id, name } => {
+            Node::Ident { id, name, binding } => {
                 let lex::Token {
                     t: lex::Type::Ident,
                     ..
@@ -789,16 +767,17 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
                 else {
                     unreachable!()
                 };
-                let inner_name = name.text(self.ast.src);
 
-                let Some(binding) = self.env_get(inner_name) else {
+                let Some(binding) = binding else {
+                    let inner_name = name.text(self.ast.src);
                     self.report(Diagnostic::at_token(
                         format!("binding `{inner_name}` not found"),
                         name,
                     ));
                     return TcType::Poison;
                 };
-                let Some(binding) = binding else {
+                // unset for a poisoned binding, its uses stay silent
+                let Some(binding) = self.map.ref_of(*binding) else {
                     return TcType::Poison;
                 };
 
@@ -849,7 +828,6 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
                 else {
                     unreachable!()
                 };
-                let inner_name = name.text(self.ast.src);
 
                 let binding = 'rhs: {
                     let Some(inner) = self.node(*rhs).known() else {
@@ -871,7 +849,9 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
                     )
                 };
 
-                self.env_insert(inner_name, binding);
+                if let Some(binding) = binding {
+                    self.map.bind(Node::bound_id(*id), binding);
+                }
                 // This was previously binding let to have the type of its rhs; thus enabling things
                 // like f(let x = 3.1415) to be valid in the typechecker, even though lowering would
                 // protest and not produce anything
@@ -902,9 +882,6 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
                     return TcType::Poison;
                 }
 
-                let prev_env = std::mem::replace(&mut self.env, Vec::new_in(self.scratch));
-                self.env
-                    .push(Map::with_hasher_in(FxBuildHasher::default(), self.scratch));
                 let mut typed_arguments = Vec::with_capacity_in(args.len(), self.scratch);
                 for (i, (arg_name, arg_type)) in args.iter().enumerate() {
                     let lex::Token {
@@ -920,8 +897,7 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
                         self.ast, *arg_type, self.arena,
                     );
                     let binding = self.map.alloc(t);
-                    self.map.bind(*id + 1 + i, binding);
-                    self.env_insert(inner_name, Some(binding));
+                    self.map.bind(Node::arg_id(*id, i), binding);
                     typed_arguments.push((inner_name, t));
                 }
 
@@ -952,7 +928,6 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
                     self.report(err);
                 }
 
-                self.env = prev_env;
                 self.set_known(*id, ret)
             }
             Node::Cast { id, lhs, rhs, src } => {

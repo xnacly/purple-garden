@@ -33,11 +33,12 @@ struct LowerCtx<'lower, S: Allocator, I: Allocator> {
     func: Func<'lower, I>,
     /// current block
     block: Id,
-    /// maps ast variable names to ssa values
-    env: Map<&'lower str, Id, S>,
-    /// `env` of every enclosing match arm, restored once the arm is lowered. Their values are still
-    /// needed after the arm, so blocks receive them as params too, see [`Lower::bound_values`].
-    scopes: Vec<Map<&'lower str, Id, S>, S>,
+    /// (name, value id) of the function's locals in scope, innermost last. A match arm's locals
+    /// are dropped after it, those of enclosing arms stay: their values are still needed after
+    /// the arm, so blocks receive them as params too, see [`Lower::bound_values`].
+    locals: Vec<(&'lower str, usize), S>,
+    /// Where the locals of the innermost arm start
+    arm_base: usize,
 }
 
 impl<'lower, S: Allocator + Clone, I: Allocator + Clone> LowerCtx<'lower, S, I> {
@@ -45,8 +46,8 @@ impl<'lower, S: Allocator + Clone, I: Allocator + Clone> LowerCtx<'lower, S, I> 
         Self {
             func,
             block: Id::default(),
-            env: Map::with_hasher_in(FxBuildHasher::default(), scratch.clone()),
-            scopes: Vec::new_in(scratch),
+            locals: Vec::new_in(scratch),
+            arm_base: 0,
         }
     }
 }
@@ -64,6 +65,8 @@ pub struct Lower<
     /// allocator every function and block of the IR is allocated in
     ir: I,
     ctx: LowerCtx<'lower, S, I>,
+    /// The ssa value of each local, indexed by its value id, see [`Node::Ident::binding`]
+    values: Vec<Id, S>,
     /// AST nodes of the root being lowered. The parser numbers nodes in
     /// post-order, so a root's subtree is the id range since the previous root
     root_nodes: usize,
@@ -94,6 +97,7 @@ impl<S: Allocator + Clone> Lower<'_, Global, S> {
     pub fn new_in(scratch: S) -> Self {
         Self {
             ctx: LowerCtx::new_in(scratch.clone(), Func::new_in("", Id(0), [], None, Global)),
+            values: Vec::new_in(scratch.clone()),
             functions: Vec::new(),
             root_nodes: 0,
             ir: Global,
@@ -207,17 +211,49 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
         self.ctx.block = id;
     }
 
-    /// Every value bound in `env` or in an enclosing arm's scope, sorted and deduplicated. A block
-    /// only uses its own params, so these are what an edge into a block of a match passes on.
+    /// The value of every local in scope, sorted and deduplicated. A block only uses its own
+    /// params, so these are what an edge into a block of a match passes on.
     fn bound_values(&self) -> Vec<Id, S> {
-        let mut values = Vec::new_in(self.scratch.clone());
-        values.extend(self.ctx.env.values().copied());
-        for scope in &self.ctx.scopes {
-            values.extend(scope.values().copied());
-        }
+        let mut values = Vec::with_capacity_in(self.ctx.locals.len(), self.scratch.clone());
+        values.extend(self.ctx.locals.iter().map(|&(_, local)| self.values[local]));
         values.sort_unstable();
         values.dedup();
         values
+    }
+
+    /// Bind the local `name` with value id `local` to `value`. Shadowing a local of the same arm
+    /// replaces it, its value isn't needed anymore.
+    fn bind(&mut self, name: &'lower str, local: usize, value: Id) {
+        self.values[local] = value;
+        let arm = &mut self.ctx.locals[self.ctx.arm_base..];
+        if let Some(shadowed) = arm.iter_mut().find(|(other, _)| *other == name) {
+            shadowed.1 = local;
+        } else {
+            self.ctx.locals.push((name, local));
+        }
+    }
+
+    /// Bind the `i`-th arg of the fn with value id `fn_id`
+    fn bind_param(&mut self, name: &'lower str, fn_id: usize, i: usize, value: Id) {
+        self.bind(name, Node::arg_id(fn_id, i), value);
+    }
+
+    /// Bind the value of the let with value id `let_id`
+    fn bind_local(&mut self, name: &'lower str, let_id: usize, value: Id) {
+        self.bind(name, Node::bound_id(let_id), value);
+    }
+
+    /// The values of the locals in scope, for [`Lower::restore`]
+    fn save(&self) -> Vec<Id, S> {
+        let mut saved = Vec::with_capacity_in(self.ctx.locals.len(), self.scratch.clone());
+        saved.extend(self.ctx.locals.iter().map(|&(_, local)| self.values[local]));
+        saved
+    }
+
+    fn restore(&mut self, saved: &[Id]) {
+        for (&(_, local), &value) in self.ctx.locals.iter().zip(saved) {
+            self.values[local] = value;
+        }
     }
 
     /// Switches to `block`, giving it `result` (if any) and a fresh param for each of the sorted
@@ -227,14 +263,11 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
         let mut params = Vec::with_capacity_in(values.len(), self.scratch.clone());
         params.extend(values.iter().map(|_| self.ctx.func.new_id()));
 
-        let rebind = |id: &mut Id| {
+        for &(_, local) in &self.ctx.locals {
+            let id = &mut self.values[local];
             if let Ok(i) = values.binary_search(id) {
                 *id = params[i];
             }
-        };
-        self.ctx.env.values_mut().for_each(rebind);
-        for scope in &mut self.ctx.scopes {
-            scope.values_mut().for_each(rebind);
         }
 
         let params = self
@@ -247,20 +280,19 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
     }
 
     /// Lowers a match arm as its own scope: `let` bindings inside it (including ones that shadow
-    /// a param) must not leak into sibling arms, the default arm, or code after the match. env is
-    /// a flat map, so it is saved onto `scopes` and restored afterwards, a nested match in the arm
-    /// rebinds the saved copy too.
+    /// a param) must not leak into sibling arms, the default arm, or code after the match.
     fn lower_arm(
         &mut self,
         ast: &'lower Ast<'lower, 'lower>,
         body: &[NodeId],
     ) -> Result<Id, Diagnostic> {
-        self.ctx.scopes.push(self.ctx.env.clone());
+        let outer = std::mem::replace(&mut self.ctx.arm_base, self.ctx.locals.len());
         let mut last = None;
         for &node in body {
             last = self.lower_node(ast, node)?;
         }
-        self.ctx.env = self.ctx.scopes.pop().unwrap();
+        self.ctx.locals.truncate(self.ctx.arm_base);
+        self.ctx.arm_base = outer;
         Ok(last.expect("match arm must produce value"))
     }
 
@@ -295,8 +327,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
             no: (no, args),
             span,
         });
-        let env = self.ctx.env.clone();
-        let scopes = self.ctx.scopes.clone();
+        let saved = self.save();
 
         self.enter_block(eval_rhs, &values, None);
         let Some(rhs) = self.lower_node(ast, rhs)? else {
@@ -308,8 +339,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
             params: args,
             span,
         });
-        self.ctx.env.clone_from(&env);
-        self.ctx.scopes.clone_from(&scopes);
+        self.restore(&saved);
 
         self.enter_block(decided, &values, None);
         let result = self.ctx.func.new_id();
@@ -443,14 +473,13 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
 
                 Some(id)
             }
-            Node::Ident { name, .. } => {
+            Node::Ident { name, binding, .. } => {
                 let Type::Ident = name.t else { unreachable!() };
-                let i = name.text(ast.src);
-                if let Some(id) = self.ctx.env.get(i) {
-                    Some(*id)
+                if let Some(local) = binding {
+                    Some(self.values[*local])
                 } else {
                     return Err(Diagnostic::at_token(
-                        format!("Undefined variable `{i}`"),
+                        format!("Undefined variable `{}`", name.text(ast.src)),
                         name,
                     ));
                 }
@@ -639,11 +668,10 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     _ => unreachable!(),
                 }
             }
-            Node::Let { name, rhs, .. } => {
+            Node::Let { id, name, rhs, .. } => {
                 let Type::Ident = name.t else { unreachable!() };
-                let i = name.text(ast.src);
-                if let Some(id) = self.lower_node(ast, *rhs)? {
-                    self.ctx.env.insert(i, id);
+                if let Some(value) = self.lower_node(ast, *rhs)? {
+                    self.bind_local(name.text(ast.src), *id, value);
                 } else {
                     return Err(Diagnostic::at_token(
                         "RHS of let has to return a value, but it didnt",
@@ -685,9 +713,12 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     let Type::Ident = token.t else {
                         unreachable!();
                     };
-                    let ident = token.text(ast.src);
-                    self.ctx.env.insert(ident, id);
-                    let ty = self.types.get(fn_value_id + 1 + i).cloned().unwrap();
+                    self.bind_param(token.text(ast.src), fn_value_id, i, id);
+                    let ty = self
+                        .types
+                        .get(Node::arg_id(fn_value_id, i))
+                        .cloned()
+                        .unwrap();
                     self.ctx.func.params.push(TypeId { id, ty });
                 }
                 // At most one block per two nodes. Small functions have one or two blocks, the
@@ -944,8 +975,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 // match takes the same number of params in the same order.
                 let mut check_values = self.bound_values();
                 let mut check_args = self.ctx.func.intern_params(check_values.iter().copied());
-                let mut check_env = self.ctx.env.clone();
-                let mut check_scopes = self.ctx.scopes.clone();
+                let mut check_saved = self.save();
                 if cases.is_empty() {
                     self.block_mut(entry).term = Some(Terminator::Jump {
                         id: default_block,
@@ -960,8 +990,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                         check_args = self.enter_block(check_blocks[i], &check_values, None);
                         check_values.clear();
                         check_values.extend_from_slice(self.ctx.func.params(check_args));
-                        check_env = self.ctx.env.clone();
-                        check_scopes = self.ctx.scopes.clone();
+                        check_saved = self.save();
                     }
                     let Some(cond) = self.lower_node(ast, *condition)? else {
                         unreachable!(
@@ -994,8 +1023,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                         span: case_span,
                     });
 
-                    self.ctx.env.clone_from(&check_env);
-                    self.ctx.scopes.clone_from(&check_scopes);
+                    self.restore(&check_saved);
                 }
 
                 // the typechecker checked we have a default case, so this is safe
@@ -1116,6 +1144,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 self.scratch.clone(),
                 Func::new_in("", Id(0), [], None, ir.clone()),
             ),
+            values: self.values,
             functions: Vec::new_in(ir.clone()),
             root_nodes: 0,
             ir,
@@ -1138,6 +1167,8 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
         // thus reserving this avoids repeated growth
         self.functions.reserve(ast.roots.len() + 1);
         self.func_name_to_id.reserve(ast.roots.len() + 1);
+        // the parser resolves every use to a local bound before it, so no unset entry is read
+        self.values.resize(ast.values, Id(u32::MAX));
 
         self.ctx.func = Func::new_in("entry", Id(0), [], None, self.ir.clone())
             .with_span(ast.entry_span().unwrap_or(0));

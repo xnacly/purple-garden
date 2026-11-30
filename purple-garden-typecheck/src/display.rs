@@ -84,7 +84,7 @@ impl<'t, A: Allocator> TypecheckOutput<'t, A> {
             Node::Atom { id, raw } => {
                 self.render_value(indent, raw.text(ast.src), self.type_at(*id), out);
             }
-            Node::Ident { id, name } => {
+            Node::Ident { id, name, .. } => {
                 self.render_value(indent, name.text(ast.src), self.type_at(*id), out);
             }
             Node::Bin { id, op, lhs, rhs } => {

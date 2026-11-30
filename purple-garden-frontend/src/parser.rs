@@ -31,6 +31,11 @@ pub struct Parser<'src, 'ast, 's, A: Arena, S: Allocator> {
     types: Vec<TypeExpr<'src, 'ast>, &'s S>,
     diagnostics: Vec<Diagnostic>,
     pending_docs: Vec<Token<'src>, &'s S>,
+    /// Locals bound so far, (name, value id), innermost last. Not in `scratch`, it grows
+    /// while lists are built there.
+    locals: Vec<(&'src str, usize)>,
+    /// Where the current function's locals start, a function sees none of the outer ones
+    fn_base: usize,
 }
 
 #[derive(Debug)]
@@ -59,7 +64,22 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
             types: Vec::new_in(scratch),
             diagnostics,
             pending_docs: Vec::new_in(scratch),
+            locals: Vec::new(),
+            fn_base: 0,
         }
+    }
+
+    fn bind(&mut self, name: &Token<'src>, id: usize) {
+        self.locals.push((name.text(self.lex.input), id));
+    }
+
+    fn resolve(&self, name: &Token<'src>) -> Option<usize> {
+        let name = name.text(self.lex.input);
+        self.locals[self.fn_base..]
+            .iter()
+            .rev()
+            .find(|&&(local, _)| local == name)
+            .map(|&(_, id)| id)
     }
 
     fn list<T>(&self) -> Vec<T, &'s S> {
@@ -159,9 +179,13 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
 
     fn parse_roots_collect(&mut self) {
         while !self.at_end() {
+            let locals = self.locals.len();
             match self.parse_prefix() {
                 Ok(node) => self.roots.push(node),
                 Err(diagnostic) => {
+                    // the root may have failed inside a function or arm
+                    self.locals.truncate(locals);
+                    self.fn_base = 0;
                     self.diagnostics.push(diagnostic);
                     self.synchronize_root();
                 }
@@ -237,11 +261,13 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
     /// body = "{" prefix* "}"
     fn parse_body(&mut self) -> Result<&'ast [NodeId], Diagnostic> {
         let mut body = self.list();
+        let locals = self.locals.len();
         self.expect(Type::CurlyLeft)?;
         while !self.at_end() && self.cur().t != Type::CurlyRight {
             body.push(self.parse_prefix()?);
         }
         self.expect(Type::CurlyRight)?;
+        self.locals.truncate(locals);
         Ok(self.arena.alloc_slice(body))
     }
 
@@ -294,6 +320,8 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
         self.expect(Type::Equal)?;
         let rhs = self.parse_prefix()?;
         let id = self.next_id();
+        self.next_id();
+        self.bind(&name, Node::bound_id(id));
 
         Ok(self.push_node(Node::Let {
             id,
@@ -311,6 +339,14 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
 
         let args = self.parse_args()?;
 
+        // taken before the body, so it can refer to the args
+        let id = self.next_id();
+        let outer_base = std::mem::replace(&mut self.fn_base, self.locals.len());
+        for (i, (arg, _)) in args.iter().enumerate() {
+            self.next_id();
+            self.bind(arg, Node::arg_id(id, i));
+        }
+
         let return_type = if self.cur().t == Type::CurlyLeft {
             self.push_type(TypeExpr::Atom(Token::new(self.cur().start, 0, Type::Void)))
         } else {
@@ -318,11 +354,9 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
         };
 
         let body = self.parse_body()?;
+        self.locals.truncate(self.fn_base);
+        self.fn_base = outer_base;
 
-        let id = self.next_id();
-        for _ in args {
-            self.next_id();
-        }
         Ok(self.push_node(Node::Fn {
             id,
             docs,
@@ -500,7 +534,12 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
                 self.advance()?;
 
                 let id = self.next_id();
-                self.push_node(Node::Ident { name: first, id })
+                let binding = self.resolve(&first);
+                self.push_node(Node::Ident {
+                    name: first,
+                    id,
+                    binding,
+                })
             }
             Type::BraceLeft => {
                 self.advance()?;

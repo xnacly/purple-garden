@@ -217,7 +217,13 @@ pub enum Node<'src, 'ast> {
     Atom { id: usize, raw: Token<'src> },
 
     /// <identifier>
-    Ident { id: usize, name: Token<'src> },
+    Ident {
+        id: usize,
+        name: Token<'src>,
+        /// Value id of the local `name` refers to, `None` if no local of the function is named
+        /// so (a function, a package or an unbound name)
+        binding: Option<usize>,
+    },
 
     /// <lhs> <op> <rhs>
     Bin {
@@ -234,7 +240,7 @@ pub enum Node<'src, 'ast> {
         rhs: NodeId,
     },
 
-    /// let <name> = <rhs>
+    /// let <name> = <rhs>, the bound value's id is [`Node::bound_id`]
     Let {
         id: usize,
         docs: &'ast [Token<'src>],
@@ -338,6 +344,18 @@ pub struct ExternFn<'src, 'ast> {
 }
 
 impl Node<'_, '_> {
+    /// Value id of the `i`-th arg of the fn with value id `fn_id`
+    #[must_use]
+    pub fn arg_id(fn_id: usize, i: usize) -> usize {
+        fn_id + 1 + i
+    }
+
+    /// Value id of the value bound by the let with value id `let_id`
+    #[must_use]
+    pub fn bound_id(let_id: usize) -> usize {
+        let_id + 1
+    }
+
     #[must_use]
     fn value_id(&self) -> usize {
         match self {
