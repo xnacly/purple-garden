@@ -34,10 +34,11 @@ pub use crate::value::{
     encode_record_field,
 };
 #[cfg(target_arch = "x86_64")]
-pub use crate::vm::handlers::u16k1::jit_abort;
-pub use crate::vm::handlers::u16k1::{enter_native, enter_native_double};
+pub use crate::vm::handlers::ru16k1::jit_abort;
+pub use crate::vm::handlers::ru16k1::{enter_native, enter_native_double};
 pub use crate::vm::{
-    CallFrame, DebugInfo, NATIVE_ENTRY_RSP_OFFSET, NATIVE_STACK_LIMIT_OFFSET, Vm, VmConfig,
+    CallFrame, DebugInfo, NATIVE_ENTRY_RSP_OFFSET, NATIVE_STACK_LIMIT_OFFSET, STACK_MARGIN, Vm,
+    VmConfig, WINDOW_OFFSET,
 };
 
 /// Compatibility namespace used by embedding macros.

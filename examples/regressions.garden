@@ -426,3 +426,43 @@ let toplevel_match = match {
 testing.assert(toplevel_n == 7)
 testing.assert(toplevel_and == false)
 testing.assert(toplevel_match == 1)
+
+#! A call with values live up to r29 has no room for its window above them: the registers
+#! at and above its base are saved to slots around the call.
+fn window_bump(x:Int) Int { x + 1 }
+fn window_pressure(a:Int) Int {
+    let x1 = a * 1
+    let x2 = a * 2
+    let x3 = a * 3
+    let x4 = a * 4
+    let x5 = a * 5
+    let x6 = a * 6
+    let x7 = a * 7
+    let x8 = a * 8
+    let x9 = a * 9
+    let x10 = a * 10
+    let x11 = a * 11
+    let x12 = a * 12
+    let x13 = a * 13
+    let x14 = a * 14
+    let x15 = a * 15
+    let x16 = a * 16
+    let x17 = a * 17
+    let x18 = a * 18
+    let x19 = a * 19
+    let x20 = a * 20
+    let x21 = a * 21
+    let x22 = a * 22
+    let x23 = a * 23
+    let x24 = a * 24
+    let x25 = a * 25
+    let x26 = a * 26
+    let x27 = a * 27
+    let x28 = a * 28
+    let x29 = a * 29
+    let x30 = a * 30
+    let x31 = a * 31
+    let y = window_bump(a)
+    x1 + x2 + x3 + x4 + x5 + x6 + x7 + x8 + x9 + x10 + x11 + x12 + x13 + x14 + x15 + x16 + x17 + x18 + x19 + x20 + x21 + x22 + x23 + x24 + x25 + x26 + x27 + x28 + x29 + x30 + x31 + y
+}
+testing.assert(window_pressure(2) == 995)

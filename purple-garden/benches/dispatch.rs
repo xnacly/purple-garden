@@ -52,7 +52,6 @@ pub fn bench_random_dispatch(c: &mut Criterion) {
         Op::LoadI { dst: 4, value: 1 },
         Op::CastToDouble { dst: 5, src: 0 },
         Op::CastToDouble { dst: 6, src: 1 },
-        Op::Push { src: 0 },
     ];
     const RANDOM_OPS: &[Op] = &[
         Op::IAdd {
@@ -240,18 +239,17 @@ pub fn bench_call_dispatch(c: &mut Criterion) {
     c.bench_function("bench_call_dispatch", |b| {
         b.iter_batched(
             || {
-                let leaf = OP_CODE_SIZE as u32;
-                let mut bc = Vec::with_capacity(OP_CODE_SIZE + 2);
+                let mut bc = Vec::with_capacity(OP_CODE_SIZE + 4);
+                bc.push(Op::Meta { slots: 0 });
+                bc.push(Op::Ret { src: 0 });
                 for _ in 0..OP_CODE_SIZE {
-                    bc.push(Op::Call {
-                        func: leaf,
-                        base: 0,
-                    });
+                    bc.push(Op::Call { func: 1, base: 0 });
                 }
                 bc.push(Op::Ret { src: 0 });
                 bc.push(Op::Halt);
                 let mut vm = Vm::new(CONFIG);
                 vm.bytecode = bc.into_iter().map(Op::encode).collect();
+                vm.pc = 2;
                 vm
             },
             |mut vm| vm.run::<false>(&[]),
@@ -260,44 +258,10 @@ pub fn bench_call_dispatch(c: &mut Criterion) {
     });
 }
 
-pub fn bench_packed_spill_dispatch(c: &mut Criterion) {
-    for (name, push, pop) in [
-        (
-            "bench_push2_pop2_dispatch",
-            Op::Push2 { a: 0, b: 1 },
-            Op::Pop2 { a: 2, b: 3 },
-        ),
-        (
-            "bench_push3_pop3_dispatch",
-            Op::Push3 { a: 0, b: 1, c: 2 },
-            Op::Pop3 { a: 3, b: 4, c: 5 },
-        ),
-    ] {
-        c.bench_function(name, |b| {
-            b.iter_batched(
-                || {
-                    let mut bc = Vec::with_capacity(OP_CODE_SIZE + 1);
-                    for _ in 0..OP_CODE_SIZE / 2 {
-                        bc.push(push);
-                        bc.push(pop);
-                    }
-                    bc.push(Op::Halt);
-                    let mut vm = Vm::new(CONFIG);
-                    vm.bytecode = bc.into_iter().map(Op::encode).collect();
-                    vm
-                },
-                |mut vm| vm.run::<false>(&[]),
-                BatchSize::LargeInput,
-            );
-        });
-    }
-}
-
 fn main() {
     let mut criterion = common::criterion();
     bench_uniform_dispatch(&mut criterion);
     bench_random_dispatch(&mut criterion);
     bench_call_dispatch(&mut criterion);
-    bench_packed_spill_dispatch(&mut criterion);
     criterion.final_summary();
 }

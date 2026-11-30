@@ -64,6 +64,11 @@ impl Packed {
     }
 
     #[inline(always)]
+    pub fn u8(self) -> u8 {
+        self.bits(6, 8) as u8
+    }
+
+    #[inline(always)]
     pub fn t16(self) -> u16 {
         self.bits(6, 16) as u16
     }
@@ -119,13 +124,13 @@ impl Packed {
     }
 
     #[inline(always)]
-    pub fn u5u16(self) -> (u8, u16) {
-        (self.r(), (self.0 >> 16) as u16)
+    pub fn u5ru16(self) -> (u8, u8, u16) {
+        (self.r(), self.bits(11, 5) as u8, (self.0 >> 16) as u16)
     }
 
     #[inline(always)]
-    pub fn u16k1(self) -> (u16, bool) {
-        (self.bits(6, 16) as u16, self.bits(22, 1) == 1)
+    pub fn ru16k1(self) -> (u8, u16, bool) {
+        (self.r(), self.bits(11, 16) as u16, self.bits(27, 1) == 1)
     }
 }
 
@@ -141,6 +146,7 @@ impl Packed {
 /// rri16    := dst5 lhs5 imm16
 /// ri21     := dst5 imm21
 /// ru21     := r5 idx21
+/// u8       := slots8, the rest reserved
 /// t16      := target16
 /// u26      := func26
 /// rt16     := cond5 target16
@@ -150,8 +156,8 @@ impl Packed {
 /// rk1u20   := subject5 kind1 table20
 /// rrk1u15  := dst5 subject5 kind1 table15
 /// rk2u3u16 := dst5 kind2 align_log(2)3 size16
-/// u5u16    := argc5 idx16
-/// u16k1    := idx16 returns_double1
+/// u5ru16   := argc5 base5 idx16
+/// ru16k1   := base5 idx16 returns_double1
 ///
 /// Use depends on class, first arg is class:
 ///
@@ -181,6 +187,9 @@ macro_rules! encode_packed {
     (ru21,$r1:expr,$imm:expr) => {
         encode_packed!(ri21, $r1, $imm)
     };
+    (u8,$slots:expr) => {
+        ($slots as u32) << 6
+    };
     (t16,$target:expr) => {
         encode_packed!(r, $target)
     };
@@ -209,11 +218,11 @@ macro_rules! encode_packed {
     (rk2u3u16,$r1:expr,$kind:expr,$align_log2:expr,$size:expr) => {
         ($r1 as u32) << 6 | ($kind as u32) << 11 | ($align_log2 as u32) << 13 | ($size as u32) << 16
     };
-    (u5u16,$argc:expr,$idx:expr) => {
-        encode_packed!(rrr, $argc, 0, $idx)
+    (u5ru16,$argc:expr,$base:expr,$idx:expr) => {
+        encode_packed!(rrr, $argc, $base, $idx)
     };
-    (u16k1,$idx:expr,$flag:expr) => {
-        ($idx as u32) << 6 | ($flag as u32) << 22
+    (ru16k1,$base:expr,$idx:expr,$flag:expr) => {
+        ($base as u32) << 6 | ($idx as u32) << 11 | ($flag as u32) << 27
     };
 }
 
@@ -226,9 +235,7 @@ impl super::Op {
                     crate::op::Op::Halt | crate::op::Op::Nop => 0,
 
                     // r
-                    crate::op::Op::Push { src: a }
-                    | crate::op::Op::Pop { dst: a }
-                    | crate::op::Op::Ret { src: a } => {
+                    crate::op::Op::Ret { src: a } => {
                         encode_packed!(r, a)
                     }
 
@@ -236,16 +243,11 @@ impl super::Op {
                     crate::op::Op::CastToInt { dst: a, src: b }
                     | crate::op::Op::CastToDouble { dst: a, src: b }
                     | crate::op::Op::CastToBool { dst: a, src: b }
-                    | crate::op::Op::Mov { dst: a, src: b }
-                    | crate::op::Op::Push2 { a, b }
-                    | crate::op::Op::Pop2 { a, b } => {
+                    | crate::op::Op::Mov { dst: a, src: b } => {
                         encode_packed!(rr, a, b)
                     }
 
                     // rrr
-                    crate::op::Op::Push3 { a, b, c } | crate::op::Op::Pop3 { a, b, c } => {
-                        encode_packed!(rrr, a, b, c)
-                    }
                     crate::op::Op::IAdd { dst, lhs, rhs }
                     | crate::op::Op::ISub { dst, lhs, rhs }
                     | crate::op::Op::IMul { dst, lhs, rhs }
@@ -301,6 +303,9 @@ impl super::Op {
 
                     // t16
                     crate::op::Op::Jmp { target } => encode_packed!(t16, target),
+
+                    // u8
+                    crate::op::Op::Meta { slots } => encode_packed!(u8, slots),
 
                     // u26
                     crate::op::Op::Tail { func } => {
@@ -374,17 +379,18 @@ impl super::Op {
                         encode_packed!(rk2u3u16, dst, kind, align.trailing_zeros(), size)
                     }
 
-                    // u5u16
-                    crate::op::Op::Sys { idx, argc } => {
+                    // u5ru16
+                    crate::op::Op::Sys { idx, argc, base } => {
                         debug_assert!(argc < 32);
-                        encode_packed!(u5u16, argc, idx)
+                        encode_packed!(u5ru16, argc, base, idx)
                     }
 
-                    // u16k1
+                    // ru16k1
                     crate::op::Op::Native {
                         idx,
                         returns_double,
-                    } => encode_packed!(u16k1, idx, returns_double),
+                        base,
+                    } => encode_packed!(ru16k1, base, idx, returns_double),
 
                     // rrri11
                     crate::op::Op::Idx {
@@ -418,7 +424,7 @@ mod tests {
             .rrri11(),
             (1, 2, 31, 2047)
         );
-        assert_eq!(enc(Op::Push { src: 31 }).r(), 31);
+        assert_eq!(enc(Op::Ret { src: 31 }).r(), 31);
         assert_eq!(enc(Op::Mov { dst: 1, src: 2 }).rr(), (1, 2));
         assert_eq!(
             enc(Op::IAdd {
@@ -455,6 +461,7 @@ mod tests {
             (1, (1 << 21) - 1)
         );
         assert_eq!(enc(Op::Jmp { target: u16::MAX }).t16(), u16::MAX);
+        assert_eq!(enc(Op::Meta { slots: u8::MAX }).u8(), u8::MAX);
         assert_eq!(
             enc(Op::Tail {
                 func: (1 << 26) - 1
@@ -546,18 +553,20 @@ mod tests {
         assert_eq!(
             enc(Op::Sys {
                 idx: u16::MAX,
-                argc: 31
+                argc: 31,
+                base: 30
             })
-            .u5u16(),
-            (31, u16::MAX)
+            .u5ru16(),
+            (31, 30, u16::MAX)
         );
         assert_eq!(
             enc(Op::Native {
                 idx: u16::MAX,
-                returns_double: true
+                returns_double: true,
+                base: 31
             })
-            .u16k1(),
-            (u16::MAX, true)
+            .ru16k1(),
+            (31, u16::MAX, true)
         );
     }
 
@@ -566,7 +575,7 @@ mod tests {
         #[rustfmt::skip]
         let cases = [
             (Op::Ret { src: 31 }, Tag::Ret, 0x0000_07C0),
-            (Op::Push { src: 31 }, Tag::Push, 0x0000_07C0),
+            (Op::Meta { slots: u8::MAX }, Tag::Meta, 0x0000_3FC0),
             (Op::Mov { dst: 1, src: 2 }, Tag::Mov, 0x0000_1040),
             (Op::IAdd { dst: 1, lhs: 2, rhs: 3 }, Tag::IAdd, 0x0003_1040),
             (Op::IAddI { dst: 1, lhs: 2, imm: -3 }, Tag::IAddI, 0xFFFD_1040),
@@ -582,8 +591,8 @@ mod tests {
             (Op::Switch { kind: SwitchKind::Int, subject: 3, table: u16::MAX }, Tag::Switch, 0x0FFF_F8C0),
             (Op::Lookup { kind: SwitchKind::Int, dst: 1, subject: 2, table: (1 << 15) - 1 }, Tag::Lookup, 0xFFFF_1040),
             (Op::Alloc { dst: 3, kind: AllocType::String, size: u16::MAX, align: 128 }, Tag::Alloc, 0xFFFF_F8C0),
-            (Op::Sys { idx: u16::MAX, argc: 31 }, Tag::Sys, 0xFFFF_07C0),
-            (Op::Native { idx: u16::MAX, returns_double: true }, Tag::Native, 0x007F_FFC0),
+            (Op::Sys { idx: u16::MAX, argc: 31, base: 31 }, Tag::Sys, 0xFFFF_FFC0),
+            (Op::Native { idx: u16::MAX, returns_double: true, base: 31 }, Tag::Native, 0x0FFF_FFC0),
         ];
         for (op, tag, fields) in cases {
             assert_eq!(op.encode().0, tag as u32 | fields, "{op:?}");

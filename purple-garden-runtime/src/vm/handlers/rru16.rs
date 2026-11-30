@@ -6,11 +6,12 @@ pub(super) unsafe fn store<const B: bool>(
     code: *const Packed,
     pc: usize,
     op: Packed,
+    regs: R,
 ) -> usize {
     unsafe {
         let (src, base, offset) = op.rru16();
-        (r!(vm, base).as_ptr::<u8>().add(offset as usize) as *mut Value).write(*r!(vm, src));
-        next!(vm, code, pc.wrapping_add(1))
+        (r!(regs, base).as_ptr::<u8>().add(offset as usize) as *mut Value).write(*r!(regs, src));
+        next!(vm, regs, code, pc.wrapping_add(1))
     }
 }
 
@@ -20,11 +21,12 @@ pub(super) unsafe fn load<const B: bool>(
     code: *const Packed,
     pc: usize,
     op: Packed,
+    regs: R,
 ) -> usize {
     unsafe {
         let (dst, base, offset) = op.rru16();
-        r_mut!(vm, dst) = *(r!(vm, base).as_ptr::<u8>().add(offset as usize) as *const Value);
-        next!(vm, code, pc.wrapping_add(1))
+        r_mut!(regs, dst) = *(r!(regs, base).as_ptr::<u8>().add(offset as usize) as *const Value);
+        next!(vm, regs, code, pc.wrapping_add(1))
     }
 }
 
@@ -34,11 +36,12 @@ pub(super) unsafe fn addr_of<const B: bool>(
     code: *const Packed,
     pc: usize,
     op: Packed,
+    regs: R,
 ) -> usize {
     unsafe {
         let (dst, base, offset) = op.rru16();
-        let ptr = r!(vm, base).as_ptr::<u8>();
-        r_mut!(vm, dst) = Value::from_ptr(ptr.add(offset as usize));
-        next!(vm, code, pc.wrapping_add(1))
+        let ptr = r!(regs, base).as_ptr::<u8>();
+        r_mut!(regs, dst) = Value::from_ptr(ptr.add(offset as usize));
+        next!(vm, regs, code, pc.wrapping_add(1))
     }
 }

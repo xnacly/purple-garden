@@ -7,11 +7,13 @@ pub(super) unsafe fn native<const B: bool>(
     code: *const Packed,
     pc: usize,
     op: Packed,
+    regs: R,
 ) -> usize {
     unsafe {
         let vm = &mut *vm;
-        let (idx, returns_double) = op.u16k1();
+        let (base, idx, returns_double) = op.ru16k1();
         vm.pc = pc;
+        vm.set_window(regs.add(base as usize));
         let enter = if returns_double {
             enter_native_double
         } else {
@@ -21,7 +23,7 @@ pub(super) unsafe fn native<const B: bool>(
         if std::hint::unlikely(vm.pending_trap.is_some()) {
             return 0;
         }
-        next!(vm, code, pc.wrapping_add(1))
+        next!(vm, regs, code, pc.wrapping_add(1))
     }
 }
 
@@ -54,20 +56,24 @@ macro_rules! enter_native {
                 "mov r11, rsi",
                 // argument i arrives in the i-th gpr and the i-th xmm register, the callee uses
                 // the one its type needs
-                "mov rsi, [rdi]",
-                "mov rdx, [rdi + 8]",
-                "mov rcx, [rdi + 16]",
-                "mov r8, [rdi + 24]",
-                "mov r9, [rdi + 32]",
-                "mov r10, [rdi + 40]",
-                "movq xmm0, [rdi]",
-                "movq xmm1, [rdi + 8]",
-                "movq xmm2, [rdi + 16]",
-                "movq xmm3, [rdi + 24]",
-                "movq xmm4, [rdi + 32]",
-                "movq xmm5, [rdi + 40]",
+                "mov rax, [rdi + {window}]",
+                "add rax, rdi",
+                "mov rsi, [rax]",
+                "mov rdx, [rax + 8]",
+                "mov rcx, [rax + 16]",
+                "mov r8, [rax + 24]",
+                "mov r9, [rax + 32]",
+                "mov r10, [rax + 40]",
+                "movq xmm0, [rax]",
+                "movq xmm1, [rax + 8]",
+                "movq xmm2, [rax + 16]",
+                "movq xmm3, [rax + 24]",
+                "movq xmm4, [rax + 32]",
+                "movq xmm5, [rax + 40]",
                 "call r11",
                 // returning and jit_abort both land here
+                "mov rcx, [rbx + {window}]",
+                "add rcx, rbx",
                 $store,
                 "add rsp, 8",
                 "pop r15",
@@ -78,6 +84,7 @@ macro_rules! enter_native {
                 "pop rbx",
                 "ret",
                 entry_rsp = const crate::NATIVE_ENTRY_RSP_OFFSET,
+                window = const crate::WINDOW_OFFSET,
             )
         }
 
@@ -97,18 +104,18 @@ macro_rules! enter_native {
 enter_native! {
     /// Calls the native function `target` from the interpreter. Native functions take argument i
     /// in `rsi, rdx, rcx, r8, r9, r10`[i] or `xmm0..xmm5`[i] by type and return in `rax`, this
-    /// loads `vm.r[0..6]` into both and stores `rax` into `vm.r[0]`, see [`enter_native_double`]
+    /// loads `r0..r5` of the current register window into both and stores `rax` into `r0`, see [`enter_native_double`]
     /// for Double results.
     ///
     /// Saves every callee saved register and records the slot of the call's return address in
     /// [`Vm::native_entry_rsp`], so [`jit_abort`] can leave native code from any depth and both
     /// paths restore the registers.
-    enter_native, "mov [rbx], rax"
+    enter_native, "mov [rcx], rax"
 }
 
 enter_native! {
     /// [`enter_native`] for a native function returning a Double in `xmm0`.
-    enter_native_double, "movq [rbx], xmm0"
+    enter_native_double, "movq [rcx], xmm0"
 }
 
 /// Leaves native code from any depth, as if the outermost native function entered through

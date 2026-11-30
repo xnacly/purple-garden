@@ -126,11 +126,9 @@ pub struct Cc<'cc, S: Allocator + Clone = Global, A: Allocator + Clone = Global>
     arg_hints: Vec<Option<u8>, S>,
     /// Per row, the registers holding values still needed after it. Only filled for calls.
     live_across: Vec<u64, S>,
-    /// General-purpose `u8` scratch used by prologue/epilogue and call-site
-    /// spills. Callers fill it, then immediately consume it via the
-    /// `pack_push`/`pack_pop` free functions; it is never live across a
-    /// call to another `Cc` method.
-    scratch: Vec<u8, S>,
+    /// Slots past the allocator's the function saves registers to around calls whose window
+    /// doesn't fit, see [`Cc::open_window`].
+    save_slots: u16,
     /// Reusable `(src, dst)` buffer for the parallel-move resolver in [`Cc::emit_parallel_move`]
     scratch_pairs: Vec<(Location, Location), S>,
     /// Reusable native-code buffer for the JIT, refilled per function. Empty
@@ -139,9 +137,6 @@ pub struct Cc<'cc, S: Allocator + Clone = Global, A: Allocator + Clone = Global>
 }
 
 const _: () = assert!(REGISTER_COUNT <= 64, "xralloc2 tracks registers in a u64");
-
-/// AArch64 inspired register split: r0..r18 caller-saved (args in r0.., result in r0), r19..r31 callee-saved.
-const CALLEE_SAVED: u8 = 19;
 
 /// Never holds a value: breaks cycles of parallel moves.
 const SCRATCH: u8 = REGISTER_COUNT as u8 - 1;
@@ -169,7 +164,7 @@ fn jump_target(pc: usize) -> u16 {
 }
 
 /// Every vm register but [`SCRATCH`] and [`TMP`], r0 last so xralloc2 hands out the lowest free one
-/// first, which also puts the caller-saved registers before the callee-saved ones.
+/// first.
 const POOL: [u8; TMP as usize] = {
     let mut pool = [0; TMP as usize];
     let mut i = 0;
@@ -183,60 +178,6 @@ const POOL: [u8; TMP as usize] = {
 fn take<T, S: Allocator + Clone>(v: &mut Vec<T, S>) -> Vec<T, S> {
     let scratch = v.allocator().clone();
     std::mem::replace(v, Vec::new_in(scratch))
-}
-
-/// Emit batched Push ops for `regs` in order, packing into Push3/Push2/Push.
-/// Free function so callers can pass `&self.scratch` alongside `&mut self.buf`
-/// without a whole-struct borrow.
-fn pack_push(buf: &mut Vec<Op>, spans: &mut Vec<u32>, span: u32, regs: &[u8]) {
-    let mut i = 0;
-    while i + 3 <= regs.len() {
-        buf.push(Op::Push3 {
-            a: regs[i],
-            b: regs[i + 1],
-            c: regs[i + 2],
-        });
-        spans.push(span);
-        i += 3;
-    }
-    if i + 2 <= regs.len() {
-        buf.push(Op::Push2 {
-            a: regs[i],
-            b: regs[i + 1],
-        });
-        spans.push(span);
-        i += 2;
-    }
-    if i < regs.len() {
-        buf.push(Op::Push { src: regs[i] });
-        spans.push(span);
-    }
-}
-
-/// Emit batched Pop ops for `regs` in order, packing into Pop3/Pop2/Pop.
-fn pack_pop(buf: &mut Vec<Op>, spans: &mut Vec<u32>, span: u32, regs: &[u8]) {
-    let mut i = 0;
-    while i + 3 <= regs.len() {
-        buf.push(Op::Pop3 {
-            a: regs[i],
-            b: regs[i + 1],
-            c: regs[i + 2],
-        });
-        spans.push(span);
-        i += 3;
-    }
-    if i + 2 <= regs.len() {
-        buf.push(Op::Pop2 {
-            a: regs[i],
-            b: regs[i + 1],
-        });
-        spans.push(span);
-        i += 2;
-    }
-    if i < regs.len() {
-        buf.push(Op::Pop { dst: regs[i] });
-        spans.push(span);
-    }
 }
 
 impl Cc<'_> {
@@ -269,7 +210,7 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
             live_set: Vec::new_in(scratch.clone()),
             arg_hints: Vec::new_in(scratch.clone()),
             live_across: Vec::new_in(scratch.clone()),
-            scratch: Vec::new_in(scratch.clone()),
+            save_slots: 0,
             scratch_pairs: Vec::new_in(scratch.clone()),
             jit: purple_garden_jit::Jit::new_in(scratch),
         }
@@ -572,6 +513,9 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
         fun.arg_hints_into(&mut self.arg_hints);
         self.prealloc(fun);
 
+        self.cur_span = fun.span;
+        let meta = self.emit(Op::Meta { slots: 0 });
+
         // binding the id of a function to its context
         let pc = self.buf.len();
         let tables = self.switch_tables.len();
@@ -588,6 +532,7 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
             .resize(usize::from(jump_target(fun.blocks.len())), u16::MAX);
 
         self.pos = 0;
+        self.save_slots = 0;
         for (idx, block) in fun.blocks.iter().enumerate() {
             if block.tombstone {
                 continue;
@@ -634,16 +579,10 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
             self.emit(Op::Ret { src: 0 });
         }
 
-        // The root has no caller to restore registers for
-        let max_reg = (CALLEE_SAVED..REGISTER_COUNT as u8)
-            .rev()
-            .find(|&r| self.regalloc.used(Reg::Gpr(r)))
-            .filter(|_| !is_root);
-        let slots = self.regalloc.slots();
-        if max_reg.is_some() || slots > 0 {
-            self.cur_span = fun.span;
-            self.emit_frame(pc, max_reg, slots);
-        }
+        self.buf[meta] = Op::Meta {
+            slots: u8::try_from(self.regalloc.slots() + self.save_slots)
+                .expect("slots past Op::Meta's 8 bit count"),
+        };
 
         for i in pc..self.buf.len() {
             self.buf[i] = match self.buf[i] {
@@ -741,52 +680,50 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
     /// Call the builtin `ptr` on `args` at `pos`, its result into `dst`.
     fn sys(&mut self, pos: u32, dst: Id, ptr: BuiltinFn, args: &[Id]) {
         let idx = self.std_fns.intern(ptr);
-
-        // Syscall convention: shuffle writes r0..r{argcount-1}, syscall
-        // body writes r0 (return slot). Clobber range is r0..r{clobber_end-1}
-        // (clobber_end = args.len().max(1)). Builtins never touch higher
-        // registers, so only spill alive-across values inside that range.
-        let clobber_end = args.len().max(1) as u8;
-        self.scratch.clear();
-        let live = self.live_across[pos as usize];
-        self.scratch
-            .extend((0..clobber_end).filter(|r| live & 1 << r != 0));
-        pack_push(
-            &mut self.buf,
-            &mut self.pc_to_span,
-            self.cur_span,
-            &self.scratch,
-        );
-
-        self.emit_arg_shuffle(args, self.scratch.len() as u16);
-
+        // A builtin reads r0..argc of its window and writes r0..max(argc, 1)
+        let (base, saved) = self.open_window(pos, args.len().max(1) as u8);
+        self.emit_arg_shuffle(args, base);
         let dst = self.def_register(dst);
         self.emit(Op::Sys {
             idx: u16::try_from(idx).expect("syscalls past Op::Sys's 16 bit index"),
             argc: args.len() as u8,
+            base,
         });
-        self.emit(Op::Mov { dst, src: 0 });
-        self.scratch.reverse();
-        pack_pop(
-            &mut self.buf,
-            &mut self.pc_to_span,
-            self.cur_span,
-            &self.scratch,
-        );
+        self.emit(Op::Mov { dst, src: base });
+        self.close_window(saved);
     }
 
-    /// Move `args[i]` into the i-th argument register (`r0..r{N-1}`) for a call
-    /// or tail. `r0` is both the first argument and the return-value slot. `pushed` is how far
-    /// the top of the spill stack moved since the frame, slots read here are offset by it.
-    fn emit_arg_shuffle(&mut self, args: &[Id], pushed: u16) {
+    /// The window of a call at `pos` writing `r{base}..r{base + reach}`: above every value live
+    /// across the call. If that doesn't fit below [`TMP`], `base` is as high as fits and the
+    /// values at and above it go to slots past the allocator's until [`Cc::close_window`].
+    fn open_window(&mut self, pos: u32, reach: u8) -> (u8, u64) {
+        let live = self.live_across[pos as usize];
+        let base = window_base(live, reach);
+        let saved = live >> base << base;
+        let first = self.regalloc.slots();
+        for (slot, src) in (first..).zip((base..TMP).filter(|r| saved & 1 << r != 0)) {
+            self.emit(Op::StoreSlot { slot, src });
+        }
+        self.save_slots = self.save_slots.max(saved.count_ones() as u16);
+        (base, saved)
+    }
+
+    /// Restore what [`Cc::open_window`] saved.
+    fn close_window(&mut self, saved: u64) {
+        let first = self.regalloc.slots();
+        for (slot, dst) in (first..).zip((0..TMP).filter(|r| saved & 1 << r != 0)) {
+            self.emit(Op::LoadSlot { dst, slot });
+        }
+    }
+
+    /// Move `args[i]` into `r{base + i}` for a call or tail. `r{base}` is both the first argument
+    /// and the return-value slot.
+    fn emit_arg_shuffle(&mut self, args: &[Id], base: u8) {
         let mut moves = take(&mut self.scratch_pairs);
         moves.clear();
         for (i, &arg) in args.iter().enumerate() {
-            let src = match self.location(arg) {
-                Location::Stack(slot) => Location::Stack(slot + pushed),
-                reg => reg,
-            };
-            let dst = Location::Reg(Reg::Gpr(i as u8));
+            let src = self.location(arg);
+            let dst = Location::Reg(Reg::Gpr(base + i as u8));
             if src != dst {
                 moves.push((src, dst));
             }
@@ -856,23 +793,6 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
         }
     }
 
-    /// Push r{CALLEE_SAVED}..r{max_reg} onto the spill stack (callee-saved prologue), then reserve
-    /// `slots` words above them for [`Op::LoadSlot`] and [`Op::StoreSlot`].
-    fn emit_prologue(&mut self, max_reg: Option<u8>, slots: u16) {
-        self.scratch.clear();
-        if let Some(max_reg) = max_reg {
-            self.scratch.extend(CALLEE_SAVED..=max_reg);
-        }
-        self.scratch
-            .extend(std::iter::repeat_n(SCRATCH, slots as usize));
-        pack_push(
-            &mut self.buf,
-            &mut self.pc_to_span,
-            self.cur_span,
-            &self.scratch,
-        );
-    }
-
     /// A new jump target without a block, unbound until [`Cc::bind`].
     fn label(&mut self) -> u16 {
         let label = jump_target(self.labels.len());
@@ -883,72 +803,6 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
     /// Land jumps to `label` on the next emitted op.
     fn bind(&mut self, label: u16) {
         self.labels[label as usize] = jump_target(self.buf.len());
-    }
-
-    /// The body of the function at `pc` was emitted as if it saved no registers. Lay out its frame
-    /// like the JIT does: returns jump to one shared epilogue, tail calls to a stub restoring the
-    /// registers before the tail call, and the prologue is rotated in front of the body. The new
-    /// jump targets get their own labels.
-    fn emit_frame(&mut self, pc: usize, max_reg: Option<u8>, slots: u16) {
-        let body_end = self.buf.len();
-        let epilogue = self.label();
-        self.bind(epilogue);
-        self.emit_epilogue(max_reg, slots);
-        self.emit(Op::Ret { src: 0 });
-
-        for i in pc..body_end {
-            match self.buf[i] {
-                // Falls through into the epilogue
-                Op::Ret { src: 0 } if i + 1 == body_end => self.buf[i] = Op::Nop,
-                Op::Ret { src } if i + 1 == body_end => self.buf[i] = Op::Mov { dst: 0, src },
-                Op::Ret { src: 0 } => self.buf[i] = Op::Jmp { target: epilogue },
-                // The epilogue may pop into src, move it to r0 first
-                Op::Ret { src } => {
-                    let stub = self.label();
-                    self.bind(stub);
-                    self.emit(Op::Mov { dst: 0, src });
-                    self.emit_epilogue(max_reg, slots);
-                    self.emit(Op::Ret { src: 0 });
-                    self.buf[i] = Op::Jmp { target: stub };
-                }
-                Op::Tail { func } => {
-                    let stub = self.label();
-                    self.bind(stub);
-                    self.emit_epilogue(max_reg, slots);
-                    self.emit(Op::Tail { func });
-                    self.buf[i] = Op::Jmp { target: stub };
-                }
-                _ => {}
-            }
-        }
-
-        let end = self.buf.len();
-        self.emit_prologue(max_reg, slots);
-        let len = self.buf.len() - end;
-        self.buf[pc..].rotate_right(len);
-        self.pc_to_span[pc..].rotate_right(len);
-        for at in &mut self.labels {
-            if *at != u16::MAX {
-                *at = jump_target(usize::from(*at) + len);
-            }
-        }
-    }
-
-    /// Drop the slots and pop r{max_reg}..r{CALLEE_SAVED} from the spill stack (callee-saved
-    /// epilogue). Must mirror emit_prologue exactly (LIFO order).
-    fn emit_epilogue(&mut self, max_reg: Option<u8>, slots: u16) {
-        self.scratch.clear();
-        self.scratch
-            .extend(std::iter::repeat_n(SCRATCH, slots as usize));
-        if let Some(max_reg) = max_reg {
-            self.scratch.extend((CALLEE_SAVED..=max_reg).rev());
-        }
-        pack_pop(
-            &mut self.buf,
-            &mut self.pc_to_span,
-            self.cur_span,
-            &self.scratch,
-        );
     }
 
     /// Lower a conditional branch, `jump_no(target)` leaves for `target` if the condition fails.
@@ -1174,44 +1028,23 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
                 };
 
                 let args = fun.params(*args);
-                // If the tail target needs a wider argument zone than this the shuffle would write
-                // into registers that this function still owes back to its caller. Fall back to a
-                // normal call so the epilogue can restore them after the callee returns.
-                let tail_clobbers_callee_saved = args.len() as u8 > CALLEE_SAVED;
                 self.emit_arg_shuffle(args, 0);
-
-                if tail_clobbers_callee_saved {
-                    match target {
-                        CcCallTarget::Bc { pc } => self.emit(Op::Call {
-                            func: pc as u32,
-                            base: 0,
-                        }),
-                        CcCallTarget::Native {
-                            idx,
-                            returns_double,
-                        } => self.emit(Op::Native {
-                            idx,
-                            returns_double,
-                        }),
-                    };
-                    self.emit(Op::Ret { src: 0 });
-                } else {
-                    match target {
-                        CcCallTarget::Bc { pc } => {
-                            self.emit(Op::Tail { func: pc as u32 });
-                        }
-                        CcCallTarget::Native {
-                            idx,
-                            returns_double,
-                        } => {
-                            self.emit(Op::Native {
-                                idx,
-                                returns_double,
-                            });
-                            self.emit(Op::Ret { src: 0 });
-                        }
+                match target {
+                    CcCallTarget::Bc { pc } => {
+                        self.emit(Op::Tail { func: pc as u32 });
                     }
-                };
+                    CcCallTarget::Native {
+                        idx,
+                        returns_double,
+                    } => {
+                        self.emit(Op::Native {
+                            idx,
+                            returns_double,
+                            base: 0,
+                        });
+                        self.emit(Op::Ret { src: 0 });
+                    }
+                }
             }
         }
     }
@@ -1385,46 +1218,25 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
                     unreachable!();
                 };
 
-                // The callee may clobber every caller-saved register and its arg zone, it
-                // preserves the rest. The caller spills the live values in r0..r{clobber_end-1}.
-                let clobber_end = CALLEE_SAVED.max(args.len() as u8);
-                self.scratch.clear();
-                let live = self.live_across[pos as usize];
-                for reg in (0..clobber_end).filter(|r| live & 1 << r != 0) {
-                    purple_garden_shared::trace!("[bc] spilled r{} at call_idx={}", reg, pos);
-                    self.scratch.push(reg);
-                }
-                pack_push(
-                    &mut self.buf,
-                    &mut self.pc_to_span,
-                    self.cur_span,
-                    &self.scratch,
-                );
-
-                self.emit_arg_shuffle(args, self.scratch.len() as u16);
-
+                let (base, saved) = self.open_window(pos, args.len().max(1) as u8);
+                self.emit_arg_shuffle(args, base);
                 let dst = self.def_register(dst.id);
-                match target {
-                    CcCallTarget::Bc { pc } => self.emit(Op::Call {
+                self.emit(match target {
+                    CcCallTarget::Bc { pc } => Op::Call {
                         func: pc as u32,
-                        base: 0,
-                    }),
+                        base,
+                    },
                     CcCallTarget::Native {
                         idx,
                         returns_double,
-                    } => self.emit(Op::Native {
+                    } => Op::Native {
                         idx,
                         returns_double,
-                    }),
-                };
-                self.emit(Op::Mov { dst, src: 0 });
-                self.scratch.reverse();
-                pack_pop(
-                    &mut self.buf,
-                    &mut self.pc_to_span,
-                    self.cur_span,
-                    &self.scratch,
-                );
+                        base,
+                    },
+                });
+                self.emit(Op::Mov { dst, src: base });
+                self.close_window(saved);
             }
             ir::Instr::Sys { dst, fun, args, .. } => {
                 self.sys(pos, dst.id, fun.ptr, owner.params(*args));
@@ -1708,6 +1520,12 @@ impl Default for Cc<'_> {
     }
 }
 
+/// The base of a window reaching `reach` registers: above every register in `live`, or as high
+/// as fits below [`TMP`], see [`Cc::open_window`].
+fn window_base(live: u64, reach: u8) -> u8 {
+    ((u64::BITS - live.leading_zeros()) as u8).min(TMP - reach)
+}
+
 /// The builtin to call for `i`, an ir op the bytecode has no op for.
 fn called_instead(i: &ir::Instr<'_>) -> Option<&'static ir::Fn<'static>> {
     let intrinsic = match i {
@@ -1750,29 +1568,6 @@ mod tests {
         cc.compact_nops();
         assert_eq!(cc.buf, [Op::Halt, Op::Ret { src: 0 }]);
         assert_eq!(&*cc.switch_tables[0].targets, [0, 1]);
-    }
-
-    #[test]
-    fn emit_frame_moves_ret_src_before_epilogue() {
-        let mut cc = Cc::new();
-        cc.buf = vec![Op::Ret { src: 19 }, Op::Ret { src: 0 }, Op::Ret { src: 3 }];
-        cc.pc_to_span = vec![0; cc.buf.len()];
-        cc.emit_frame(0, Some(19), 0);
-        assert_eq!(
-            cc.buf,
-            [
-                Op::Push { src: 19 },
-                Op::Jmp { target: 1 },
-                Op::Jmp { target: 0 },
-                Op::Mov { dst: 0, src: 3 },
-                Op::Pop { dst: 19 },
-                Op::Ret { src: 0 },
-                Op::Mov { dst: 0, src: 19 },
-                Op::Pop { dst: 19 },
-                Op::Ret { src: 0 },
-            ]
-        );
-        assert_eq!(cc.labels, [4, 6]);
     }
 
     fn type_id(id: u32, ty: Type<'static>) -> TypeId<'static> {

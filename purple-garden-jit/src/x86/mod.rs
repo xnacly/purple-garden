@@ -2,10 +2,10 @@
 //!
 //! IR is lowered to native code after a pre-pass uses xralloc2 to map SSA values to x86 registers.
 //!
-//! The native ABI keeps `*mut Vm` in `rbx`. `Vm::r` being the first field, `rbx` is the base of the VM
-//! register file. Arguments arrive in `vm.r[0..n]`; return register is `vm.r[0]`. All
-//! computation happen in GPRs. The jit moves arguments from `vm.r[0..n]` to GPRs in a jitted
-//! functions prologue.
+//! The native ABI keeps `*mut Vm` in `rbx`, the current VM register window is `Vm::window` bytes
+//! past it.
+//! Arguments arrive in its `r0..n`; return register is its `r0`. All computation happen in GPRs.
+//! The jit moves arguments from the window to GPRs in a jitted functions prologue.
 //!
 //! A trap records its anomaly in a runtime helper, which leaves every native frame through
 //! `jit_abort` back to the interpreter, so calls need no trap check. Native functions
@@ -42,14 +42,13 @@ macro_rules! skip {
     }};
 }
 
-/// `rbx` holds `*mut Vm` == `&vm.r[0]`, base for slot loads/stores. Callee saved, so Rust keeps
-/// it across calls, `enter_native` sets it.
+/// `rbx` holds `*mut Vm`. Callee saved, so Rust keeps it across calls, `enter_native` sets it.
 const VM: Reg = RBX;
 /// Never holds a value: breaks edge-move cycles and holds helper addresses.
 const GPR_SCRATCH: Reg = RAX;
 /// Native functions take argument i in `ARG_GPRS[i]`, or in `xmm{i}` if it is a Double, and
-/// return in `rax` or `xmm0`, see `enter_native`. Arguments past these stay in `vm.r[i]`, where
-/// the interpreter put them; natives don't pass them to each other yet.
+/// return in `rax` or `xmm0`, see `enter_native`. Arguments past these stay in the VM register
+/// window, where the interpreter put them; natives don't pass them to each other yet.
 const ARG_GPRS: [Reg; 6] = [RSI, RDX, RCX, R8, R9, R10];
 
 /// A builtin's native entry takes its arguments after the vm in `rdi`: these in order for
@@ -556,15 +555,24 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
                 let offset = 8 * i as u32;
                 self.temps = [0; 2];
                 let dst = self.def_id(param.id);
+                self.emit(Insn::LoadMem {
+                    dst: GPR_SCRATCH,
+                    base: VM,
+                    offset: purple_garden_runtime::WINDOW_OFFSET as u32,
+                });
+                self.emit(Insn::Add {
+                    dst: GPR_SCRATCH,
+                    src: VM,
+                });
                 self.emit(match dst {
                     Preg::Gpr(dst) => Insn::LoadMem {
                         dst: Reg(dst),
-                        base: VM,
+                        base: GPR_SCRATCH,
                         offset,
                     },
                     Preg::Fpr(dst) => Insn::LoadMemSd {
                         dst: Xmm(dst),
-                        base: VM,
+                        base: GPR_SCRATCH,
                         offset,
                     },
                 });

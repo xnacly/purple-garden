@@ -325,24 +325,18 @@ impl<'dis, S: std::alloc::Allocator + Clone, A: std::alloc::Allocator + Clone>
                     "call {func:04x} <{}>, base r{base}",
                     funcs_by_pc.get(func).unwrap().name()
                 ),
-                Op::Native { idx, .. } => format!(
-                    "native {idx} <{}>",
+                Op::Native { idx, base, .. } => format!(
+                    "native {idx} <{}>, base r{base}",
                     native_names.get(idx).map_or("???", String::as_str),
                 ),
-                Op::Sys { idx, .. } => format!(
-                    "sys {idx} <{}>",
+                Op::Sys { idx, base, .. } => format!(
+                    "sys {idx} <{}>, base r{base}",
                     native_names
                         .get(idx)
                         .map(String::as_str)
                         .or_else(|| std_mapping.get(&std_fns[*idx as usize]).map(String::as_str))
                         .unwrap_or("???"),
                 ),
-                Op::Push { src } => format!("push r{src}"),
-                Op::Push2 { a, b } => format!("push2 r{a}, r{b}"),
-                Op::Push3 { a, b, c } => format!("push3 r{a}, r{b}, r{c}"),
-                Op::Pop { dst } => format!("pop r{dst}"),
-                Op::Pop2 { a, b } => format!("pop2 r{a}, r{b}"),
-                Op::Pop3 { a, b, c } => format!("pop3 r{a}, r{b}, r{c}"),
                 Op::StoreSlot { slot, src } => format!("store_slot s{slot}, r{src}"),
                 Op::LoadSlot { dst, slot } => format!("load_slot r{dst}, s{slot}"),
                 Op::Alloc {
@@ -378,6 +372,7 @@ impl<'dis, S: std::alloc::Allocator + Clone, A: std::alloc::Allocator + Clone>
                     format!("cast_to_double r{dst}, r{src}")
                 }
                 Op::Nop => "nop".into(),
+                Op::Meta { slots } => format!("meta slots={slots}"),
             }
         };
 
@@ -400,7 +395,10 @@ impl<'dis, S: std::alloc::Allocator + Clone, A: std::alloc::Allocator + Clone>
         let mut func_def_line = None;
         for (pc, instr) in rendered.iter().enumerate() {
             let is_entry = funcs_by_pc.contains_key(&(pc as u32));
-            if let Some(func) = funcs_by_pc.get(&(pc as u32)) {
+            // A function starts at its Op::Meta, calls target the op after it
+            if let Op::Meta { .. } = self.bc[pc]
+                && let Some(func) = funcs_by_pc.get(&(pc as u32 + 1))
+            {
                 println!(
                     "\n{:08x} {}:",
                     pc,
