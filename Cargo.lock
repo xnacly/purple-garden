@@ -658,6 +658,7 @@ dependencies = [
 name = "purple-garden-opt"
 version = "0.1.0"
 dependencies = [
+ "purple-garden-allocators",
  "purple-garden-ir",
  "purple-garden-runtime",
  "purple-garden-shared",

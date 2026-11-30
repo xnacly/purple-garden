@@ -1825,7 +1825,7 @@ mod tests {
         let ops = compile_one(entry_fun(
             vec![Instr::LoadConst {
                 dst: type_id(0, Type::Str),
-                value: Const::Str("hello".into()),
+                value: Const::Str("hello"),
                 span: 0,
             }],
             Some((Id(0), Type::Str)),

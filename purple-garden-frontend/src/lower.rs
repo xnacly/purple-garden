@@ -5,11 +5,10 @@
 use std::{
     alloc::{Allocator, Global, Layout},
     collections::HashMap,
-    hash::RandomState,
     num,
 };
 
-type Map<K, V, S> = HashMap<K, V, RandomState, S>;
+type Map<K, V, S> = HashMap<K, V, FxBuildHasher, S>;
 
 use crate::typemap::TypeMap;
 use crate::{
@@ -21,20 +20,8 @@ use purple_garden_ir::{
     BinOp, Block, Const, EMPTY_PARAMS, Func, Id, Instr, ParamsId, Terminator, TypeId, ptype,
 };
 use purple_garden_runtime::Pkg;
+use purple_garden_shared::hash::FxBuildHasher;
 use purple_garden_std as pstd;
-
-#[derive(Default)]
-struct IdStore {
-    values: usize,
-}
-
-impl IdStore {
-    fn new_value(&mut self) -> Id {
-        let val = self.values;
-        self.values += 1;
-        Id(val as u32)
-    }
-}
 
 fn align_up(value: usize, align: usize) -> usize {
     debug_assert!(align.is_power_of_two());
@@ -46,22 +33,21 @@ struct LowerCtx<'lower, S: Allocator, I: Allocator> {
     func: Func<'lower, I>,
     /// current block
     block: Id,
-    id_store: IdStore,
-    /// maps ast variable names to ssa values
-    env: Map<&'lower str, Id, S>,
-    /// `env` of every enclosing match arm, restored once the arm is lowered. Their values are still
-    /// needed after the arm, so blocks receive them as params too, see [`Lower::bound_values`].
-    scopes: Vec<Map<&'lower str, Id, S>, S>,
+    /// (name, value id) of the function's locals in scope, innermost last. A match arm's locals
+    /// are dropped after it, those of enclosing arms stay: their values are still needed after
+    /// the arm, so blocks receive them as params too, see [`Lower::bound_values`].
+    locals: Vec<(&'lower str, usize), S>,
+    /// Where the locals of the innermost arm start
+    arm_base: usize,
 }
 
-impl<S: Allocator + Clone, I: Allocator + Clone> LowerCtx<'_, S, I> {
-    fn new_in(scratch: S, ir: I) -> Self {
+impl<'lower, S: Allocator + Clone, I: Allocator + Clone> LowerCtx<'lower, S, I> {
+    fn new_in(scratch: S, func: Func<'lower, I>) -> Self {
         Self {
-            func: Func::new_in("", Id(0), [], None, ir),
+            func,
             block: Id::default(),
-            id_store: IdStore::default(),
-            env: Map::new_in(scratch.clone()),
-            scopes: Vec::new_in(scratch),
+            locals: Vec::new_in(scratch),
+            arm_base: 0,
         }
     }
 }
@@ -79,6 +65,8 @@ pub struct Lower<
     /// allocator every function and block of the IR is allocated in
     ir: I,
     ctx: LowerCtx<'lower, S, I>,
+    /// The ssa value of each local, indexed by its value id, see [`Node::Ident::binding`]
+    values: Vec<Id, S>,
     /// AST nodes of the root being lowered. The parser numbers nodes in
     /// post-order, so a root's subtree is the id range since the previous root
     root_nodes: usize,
@@ -108,14 +96,15 @@ impl<S: Allocator + Clone> Lower<'_, Global, S> {
     #[must_use]
     pub fn new_in(scratch: S) -> Self {
         Self {
-            ctx: LowerCtx::new_in(scratch.clone(), Global),
+            ctx: LowerCtx::new_in(scratch.clone(), Func::new_in("", Id(0), [], None, Global)),
+            values: Vec::new_in(scratch.clone()),
             functions: Vec::new(),
             root_nodes: 0,
             ir: Global,
-            func_name_to_id: Map::new_in(scratch.clone()),
+            func_name_to_id: Map::with_hasher_in(FxBuildHasher::default(), scratch.clone()),
             types: TypeMap::default(),
-            packages: Map::new_in(scratch.clone()),
-            pkg_cache: Map::new_in(scratch.clone()),
+            packages: Map::with_hasher_in(FxBuildHasher::default(), scratch.clone()),
+            pkg_cache: Map::with_hasher_in(FxBuildHasher::default(), scratch.clone()),
             libs: Vec::new(),
             stdlib: pstd::STD,
             scratch,
@@ -170,7 +159,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
         ty: ptype::Type<'lower>,
         make: impl FnOnce(TypeId<'lower>) -> Instr<'lower>,
     ) -> Id {
-        let id = self.ctx.id_store.new_value();
+        let id = self.ctx.func.new_id();
         self.emit(make(TypeId { id, ty }));
         id
     }
@@ -222,17 +211,49 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
         self.ctx.block = id;
     }
 
-    /// Every value bound in `env` or in an enclosing arm's scope, sorted and deduplicated. A block
-    /// only uses its own params, so these are what an edge into a block of a match passes on.
+    /// The value of every local in scope, sorted and deduplicated. A block only uses its own
+    /// params, so these are what an edge into a block of a match passes on.
     fn bound_values(&self) -> Vec<Id, S> {
-        let mut values = Vec::new_in(self.scratch.clone());
-        values.extend(self.ctx.env.values().copied());
-        for scope in &self.ctx.scopes {
-            values.extend(scope.values().copied());
-        }
+        let mut values = Vec::with_capacity_in(self.ctx.locals.len(), self.scratch.clone());
+        values.extend(self.ctx.locals.iter().map(|&(_, local)| self.values[local]));
         values.sort_unstable();
         values.dedup();
         values
+    }
+
+    /// Bind the local `name` with value id `local` to `value`. Shadowing a local of the same arm
+    /// replaces it, its value isn't needed anymore.
+    fn bind(&mut self, name: &'lower str, local: usize, value: Id) {
+        self.values[local] = value;
+        let arm = &mut self.ctx.locals[self.ctx.arm_base..];
+        if let Some(shadowed) = arm.iter_mut().find(|(other, _)| *other == name) {
+            shadowed.1 = local;
+        } else {
+            self.ctx.locals.push((name, local));
+        }
+    }
+
+    /// Bind the `i`-th arg of the fn with value id `fn_id`
+    fn bind_param(&mut self, name: &'lower str, fn_id: usize, i: usize, value: Id) {
+        self.bind(name, Node::arg_id(fn_id, i), value);
+    }
+
+    /// Bind the value of the let with value id `let_id`
+    fn bind_local(&mut self, name: &'lower str, let_id: usize, value: Id) {
+        self.bind(name, Node::bound_id(let_id), value);
+    }
+
+    /// The values of the locals in scope, for [`Lower::restore`]
+    fn save(&self) -> Vec<Id, S> {
+        let mut saved = Vec::with_capacity_in(self.ctx.locals.len(), self.scratch.clone());
+        saved.extend(self.ctx.locals.iter().map(|&(_, local)| self.values[local]));
+        saved
+    }
+
+    fn restore(&mut self, saved: &[Id]) {
+        for (&(_, local), &value) in self.ctx.locals.iter().zip(saved) {
+            self.values[local] = value;
+        }
     }
 
     /// Switches to `block`, giving it `result` (if any) and a fresh param for each of the sorted
@@ -240,16 +261,13 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
     /// params stay in the order of `values`.
     fn enter_block(&mut self, block: Id, values: &[Id], result: Option<Id>) -> ParamsId {
         let mut params = Vec::with_capacity_in(values.len(), self.scratch.clone());
-        params.extend(values.iter().map(|_| self.ctx.id_store.new_value()));
+        params.extend(values.iter().map(|_| self.ctx.func.new_id()));
 
-        let rebind = |id: &mut Id| {
+        for &(_, local) in &self.ctx.locals {
+            let id = &mut self.values[local];
             if let Ok(i) = values.binary_search(id) {
                 *id = params[i];
             }
-        };
-        self.ctx.env.values_mut().for_each(rebind);
-        for scope in &mut self.ctx.scopes {
-            scope.values_mut().for_each(rebind);
         }
 
         let params = self
@@ -262,20 +280,19 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
     }
 
     /// Lowers a match arm as its own scope: `let` bindings inside it (including ones that shadow
-    /// a param) must not leak into sibling arms, the default arm, or code after the match. env is
-    /// a flat map, so it is saved onto `scopes` and restored afterwards, a nested match in the arm
-    /// rebinds the saved copy too.
+    /// a param) must not leak into sibling arms, the default arm, or code after the match.
     fn lower_arm(
         &mut self,
         ast: &'lower Ast<'lower, 'lower>,
         body: &[NodeId],
     ) -> Result<Id, Diagnostic> {
-        self.ctx.scopes.push(self.ctx.env.clone());
+        let outer = std::mem::replace(&mut self.ctx.arm_base, self.ctx.locals.len());
         let mut last = None;
         for &node in body {
             last = self.lower_node(ast, node)?;
         }
-        self.ctx.env = self.ctx.scopes.pop().unwrap();
+        self.ctx.locals.truncate(self.ctx.arm_base);
+        self.ctx.arm_base = outer;
         Ok(last.expect("match arm must produce value"))
     }
 
@@ -288,7 +305,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
         lhs: NodeId,
         rhs: NodeId,
     ) -> Result<Option<Id>, Diagnostic> {
-        let span = op.start as u32;
+        let span = op.start;
         let and = op.t == Type::Ampersand;
         let Some(lhs) = self.lower_node(ast, lhs)? else {
             unreachable!()
@@ -310,8 +327,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
             no: (no, args),
             span,
         });
-        let env = self.ctx.env.clone();
-        let scopes = self.ctx.scopes.clone();
+        let saved = self.save();
 
         self.enter_block(eval_rhs, &values, None);
         let Some(rhs) = self.lower_node(ast, rhs)? else {
@@ -323,11 +339,10 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
             params: args,
             span,
         });
-        self.ctx.env.clone_from(&env);
-        self.ctx.scopes.clone_from(&scopes);
+        self.restore(&saved);
 
         self.enter_block(decided, &values, None);
-        let result = self.ctx.id_store.new_value();
+        let result = self.ctx.func.new_id();
         self.emit(Instr::LoadConst {
             dst: TypeId {
                 id: result,
@@ -343,7 +358,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
             span,
         });
 
-        let result = self.ctx.id_store.new_value();
+        let result = self.ctx.func.new_id();
         let values = self.bound_values();
         self.enter_block(join, &values, Some(result));
         Ok(Some(result))
@@ -372,13 +387,14 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
             };
 
             for (tok, value) in *fields {
-                let lex::Type::Ident(name) = tok.t else {
+                let lex::Type::Ident = tok.t else {
                     unreachable!();
                 };
+                let name = tok.text(ast.src);
                 let field_offset =
                     offset + ty.field_offset(name).expect("record field was typechecked") as u32;
                 let field_ty = self.types.get(ast.value_id(*value)).cloned().unwrap();
-                self.lower_node_into(ast, *value, &field_ty, base, field_offset, tok.start as u32)?;
+                self.lower_node_into(ast, *value, &field_ty, base, field_offset, tok.start)?;
             }
 
             return Ok(());
@@ -426,44 +442,44 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
         let node = ast.node(node_id);
         Ok(match node {
             Node::Atom { raw, .. } => {
-                let value = match raw.t {
-                    Type::S(str) => Const::from(str),
-                    Type::D(doub) => Const::Double(
-                        doub.parse::<f64>()
-                            .map_err(|e: num::ParseFloatError| {
-                                Diagnostic::at_token(e.to_string(), raw)
-                            })?
-                            .to_bits(),
-                    ),
-                    Type::I(int) => Const::Int(int.parse().map_err(|e: num::ParseIntError| {
-                        Diagnostic::at_token(e.to_string(), raw)
-                    })?),
-                    Type::True => Const::True,
-                    Type::False => Const::False,
-                    _ => unreachable!(),
-                };
+                let value =
+                    match raw.t {
+                        Type::S => Const::from(raw.text(ast.src)),
+                        Type::D => Const::Double(
+                            raw.text(ast.src)
+                                .parse::<f64>()
+                                .map_err(|e: num::ParseFloatError| {
+                                    Diagnostic::at_token(e.to_string(), raw)
+                                })?
+                                .to_bits(),
+                        ),
+                        Type::I => Const::Int(raw.text(ast.src).parse().map_err(
+                            |e: num::ParseIntError| Diagnostic::at_token(e.to_string(), raw),
+                        )?),
+                        Type::True => Const::True,
+                        Type::False => Const::False,
+                        _ => unreachable!(),
+                    };
 
-                let id = self.ctx.id_store.new_value();
+                let id = self.ctx.func.new_id();
                 self.emit(Instr::LoadConst {
                     dst: TypeId {
                         id,
                         ty: value.clone().into(),
                     },
                     value,
-                    span: raw.start as u32,
+                    span: raw.start,
                 });
 
                 Some(id)
             }
-            Node::Ident { name, .. } => {
-                let Type::Ident(i) = name.t else {
-                    unreachable!()
-                };
-                if let Some(id) = self.ctx.env.get(i) {
-                    Some(*id)
+            Node::Ident { name, binding, .. } => {
+                let Type::Ident = name.t else { unreachable!() };
+                if let Some(local) = binding {
+                    Some(self.values[*local])
                 } else {
                     return Err(Diagnostic::at_token(
-                        format!("Undefined variable `{i}`"),
+                        format!("Undefined variable `{}`", name.text(ast.src)),
                         name,
                     ));
                 }
@@ -478,19 +494,20 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     unreachable!();
                 };
 
-                let lex::Type::Ident(field_name) = name.t else {
+                let lex::Type::Ident = name.t else {
                     unreachable!();
                 };
+                let field_name = name.text(ast.src);
                 let offset = target_type
                     .field_offset(field_name)
                     .expect("record field was typechecked") as u32;
 
-                Some(self.field(ty, base, offset, name.start as u32))
+                Some(self.field(ty, base, offset, name.start))
             }
             Node::Index {
                 src, target, index, ..
             } => {
-                let span = src.start as u32;
+                let span = src.start;
                 let ptype::Type::Array(element) =
                     self.types.get(ast.value_id(*target)).cloned().unwrap()
                 else {
@@ -516,7 +533,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     return self.lower_short_circuit(ast, op, *lhs, *rhs);
                 }
                 let src_type = self.types.get(ast.value_id(*lhs)).cloned().unwrap();
-                let span = op.start as u32;
+                let span = op.start;
 
                 let Some(lhs) = self.lower_node(ast, *lhs)? else {
                     unreachable!()
@@ -525,7 +542,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     unreachable!()
                 };
 
-                let dst_id = self.ctx.id_store.new_value();
+                let dst_id = self.ctx.func.new_id();
                 let dst = TypeId {
                     id: dst_id,
                     ty: self.types.get(*id).cloned().unwrap(),
@@ -580,11 +597,11 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     return Ok(Some(dst_id));
                 }
                 let eq = TypeId {
-                    id: self.ctx.id_store.new_value(),
+                    id: self.ctx.func.new_id(),
                     ty: ptype::Type::Bool,
                 };
                 let no = TypeId {
-                    id: self.ctx.id_store.new_value(),
+                    id: self.ctx.func.new_id(),
                     ty: ptype::Type::Bool,
                 };
                 let (eq_id, no_id) = (eq.id, no.id);
@@ -612,7 +629,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
             }
             Node::Unary { op, rhs, .. } => {
                 let inner_ty = self.types.get(ast.value_id(*rhs)).cloned().unwrap();
-                let span = op.start as u32;
+                let span = op.start;
                 let Some(rhs_id) = self.lower_node(ast, *rhs)? else {
                     unreachable!()
                 };
@@ -625,7 +642,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                             ptype::Type::Double => (Const::Double(0u64), BinOp::DSub),
                             _ => unreachable!(),
                         };
-                        let zero_id = self.ctx.id_store.new_value();
+                        let zero_id = self.ctx.func.new_id();
                         self.emit(Instr::LoadConst {
                             dst: TypeId {
                                 id: zero_id,
@@ -635,7 +652,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                             span,
                         });
 
-                        let dst_id = self.ctx.id_store.new_value();
+                        let dst_id = self.ctx.func.new_id();
                         self.emit(Instr::Bin {
                             op: bin_op,
                             dst: TypeId {
@@ -651,12 +668,10 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     _ => unreachable!(),
                 }
             }
-            Node::Let { name, rhs, .. } => {
-                let Type::Ident(i) = name.t else {
-                    unreachable!()
-                };
-                if let Some(id) = self.lower_node(ast, *rhs)? {
-                    self.ctx.env.insert(i, id);
+            Node::Let { id, name, rhs, .. } => {
+                let Type::Ident = name.t else { unreachable!() };
+                if let Some(value) = self.lower_node(ast, *rhs)? {
+                    self.bind_local(name.text(ast.src), *id, value);
                 } else {
                     return Err(Diagnostic::at_token(
                         "RHS of let has to return a value, but it didnt",
@@ -672,15 +687,9 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 body,
                 ..
             } => {
-                let old_ctx = std::mem::replace(
-                    &mut self.ctx,
-                    LowerCtx::new_in(self.scratch.clone(), self.ir.clone()),
-                );
-
                 let id = Id(self.functions.len() as u32 + 1);
-                let Type::Ident(ident_name) = name.t else {
-                    unreachable!()
-                };
+                let Type::Ident = name.t else { unreachable!() };
+                let ident_name = name.text(ast.src);
 
                 let ret = if let TypeExpr::Atom(Token { t: Type::Void, .. }) = ast.ty(*return_type)
                 {
@@ -692,28 +701,31 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 };
 
                 self.func_name_to_id.insert(ident_name, (id, ret));
-                let mut func_params = Vec::with_capacity_in(args.len(), self.scratch.clone());
+                let func =
+                    Func::new_in(ident_name, id, [], ret, self.ir.clone()).with_span(name.start);
+                let old_ctx =
+                    std::mem::replace(&mut self.ctx, LowerCtx::new_in(self.scratch.clone(), func));
+
                 let fn_value_id = ast.value_id(node_id);
-                func_params.extend(args.iter().enumerate().map(|(i, (token, _))| {
-                    let id = self.ctx.id_store.new_value();
-                    let Type::Ident(ident) = token.t else {
+                self.ctx.func.params.reserve(args.len());
+                for (i, (token, _)) in args.iter().enumerate() {
+                    let id = self.ctx.func.new_id();
+                    let Type::Ident = token.t else {
                         unreachable!();
                     };
-                    self.ctx.env.insert(ident, id);
-                    TypeId {
-                        id,
-                        ty: self.types.get(fn_value_id + 1 + i).cloned().unwrap(),
-                    }
-                }));
-                let mut func = Func::new_in(ident_name, id, func_params, ret, self.ir.clone())
-                    .with_span(name.start as u32);
+                    self.bind_param(token.text(ast.src), fn_value_id, i, id);
+                    let ty = self
+                        .types
+                        .get(Node::arg_id(fn_value_id, i))
+                        .cloned()
+                        .unwrap();
+                    self.ctx.func.params.push(TypeId { id, ty });
+                }
                 // At most one block per two nodes. Small functions have one or two blocks, the
                 // estimate would only overshoot for them.
                 if self.root_nodes > 16 {
-                    func.blocks.reserve(self.root_nodes / 2 + 1);
+                    self.ctx.func.blocks.reserve(self.root_nodes / 2 + 1);
                 }
-
-                self.ctx.func = func;
 
                 // At most three instructions per four nodes, the arms of matches
                 // and branches take theirs into blocks of their own.
@@ -731,7 +743,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     last = self.lower_node(ast, node)?;
                 }
 
-                let ret_span = name.start as u32;
+                let ret_span = name.start;
                 if self.ctx.func.ret.is_some() {
                     self.block_mut(self.ctx.block).term = Some(Terminator::Return {
                         value: last,
@@ -744,10 +756,8 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     });
                 }
 
-                let empty = Func::new_in("", Id(0), [], None, self.ir.clone());
-                self.functions
-                    .push(std::mem::replace(&mut self.ctx.func, empty));
-                self.ctx = old_ctx;
+                let ctx = std::mem::replace(&mut self.ctx, old_ctx);
+                self.functions.push(ctx.func);
                 None
             }
             Node::Call { target, args, id } => {
@@ -759,7 +769,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     a.push(id);
                 }
 
-                let dst_id = self.ctx.id_store.new_value();
+                let dst_id = self.ctx.func.new_id();
                 let mut dst = TypeId {
                     // this is a placeholder
                     ty: ptype::Type::Void,
@@ -771,8 +781,8 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     Node::Field { target, name, .. } => {
                         let Node::Ident {
                             name:
-                                lex::Token {
-                                    t: lex::Type::Ident(pkg_name),
+                                pkg_tok @ lex::Token {
+                                    t: lex::Type::Ident,
                                     ..
                                 },
                             ..
@@ -780,14 +790,16 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                         else {
                             unreachable!();
                         };
+                        let pkg_name = pkg_tok.text(ast.src);
 
                         let lex::Token {
-                            t: lex::Type::Ident(inner_name),
+                            t: lex::Type::Ident,
                             ..
                         } = name
                         else {
                             unreachable!();
                         };
+                        let inner_name = name.text(ast.src);
 
                         // both unwrappable because the typechecker makes sure everything is fine
                         let candidates = &self.packages.get(pkg_name).unwrap().1[inner_name];
@@ -817,7 +829,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                             .get(*id)
                             .cloned()
                             .expect("typechecker should have typed the call");
-                        let span = name.start as u32;
+                        let span = name.start;
                         match fun.intrinsic {
                             Some(purple_garden_ir::Intrinsic::Bin(op)) => {
                                 self.emit(Instr::Bin {
@@ -851,12 +863,13 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     // user defined function
                     Node::Ident { name, .. } => {
                         let crate::lex::Token {
-                            t: crate::lex::Type::Ident(inner_name),
+                            t: crate::lex::Type::Ident,
                             ..
                         } = name
                         else {
                             unreachable!();
                         };
+                        let inner_name = name.text(ast.src);
 
                         let Some((target_id, ret)) = self.func_name_to_id.get(inner_name).cloned()
                         else {
@@ -872,7 +885,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                             dst,
                             func: target_id,
                             args,
-                            span: name.start as u32,
+                            span: name.start,
                         });
                     }
                     _ => unreachable!(),
@@ -882,12 +895,10 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
             }
             Node::Import { pkgs, .. } => {
                 for pkg_tok in *pkgs {
-                    let Token {
-                        t: Type::S(as_str), ..
-                    } = pkg_tok
-                    else {
+                    let Token { t: Type::S, .. } = pkg_tok else {
                         unreachable!();
                     };
+                    let as_str = pkg_tok.text(ast.src);
 
                     let Some(pkg) = self.resolve_pkg(as_str) else {
                         return Err(Diagnostic::at_token(
@@ -900,7 +911,8 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
 
                     // group specialisations under their group name, mirroring
                     // the typechecker's registration.
-                    let mut fns: Overloads<'lower, S> = Map::new_in(self.scratch.clone());
+                    let mut fns: Overloads<'lower, S> =
+                        Map::with_hasher_in(FxBuildHasher::default(), self.scratch.clone());
                     for f in pkg.fns {
                         fns.entry(f.group_name())
                             .or_insert_with(|| Vec::new_in(self.scratch.clone()))
@@ -922,7 +934,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     unreachable!()
                 };
 
-                let dst = self.ctx.id_store.new_value();
+                let dst = self.ctx.func.new_id();
                 let value = TypeId {
                     id: dst,
                     ty: self
@@ -938,7 +950,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                         id: from_id,
                         ty: src_ty,
                     },
-                    span: src.start as u32,
+                    span: src.start,
                 });
                 Some(dst)
             }
@@ -963,24 +975,22 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 // match takes the same number of params in the same order.
                 let mut check_values = self.bound_values();
                 let mut check_args = self.ctx.func.intern_params(check_values.iter().copied());
-                let mut check_env = self.ctx.env.clone();
-                let mut check_scopes = self.ctx.scopes.clone();
+                let mut check_saved = self.save();
                 if cases.is_empty() {
                     self.block_mut(entry).term = Some(Terminator::Jump {
                         id: default_block,
                         params: check_args,
-                        span: default.0.start as u32,
+                        span: default.0.start,
                     });
                 }
 
                 for (i, ((case_tok, condition), body)) in cases.iter().enumerate() {
-                    let case_span = case_tok.start as u32;
+                    let case_span = case_tok.start;
                     if i != 0 {
                         check_args = self.enter_block(check_blocks[i], &check_values, None);
                         check_values.clear();
                         check_values.extend_from_slice(self.ctx.func.params(check_args));
-                        check_env = self.ctx.env.clone();
-                        check_scopes = self.ctx.scopes.clone();
+                        check_saved = self.save();
                     }
                     let Some(cond) = self.lower_node(ast, *condition)? else {
                         unreachable!(
@@ -1013,13 +1023,12 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                         span: case_span,
                     });
 
-                    self.ctx.env.clone_from(&check_env);
-                    self.ctx.scopes.clone_from(&check_scopes);
+                    self.restore(&check_saved);
                 }
 
                 // the typechecker checked we have a default case, so this is safe
                 let (default_tok, body) = default;
-                let default_span = default_tok.start as u32;
+                let default_span = default_tok.start;
                 self.enter_block(default_block, &check_values, None);
                 let last = self.lower_arm(ast, body)?;
                 let args = self.join_args(last);
@@ -1031,7 +1040,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
 
                 // Every arm passes its result and then its bound values in the order of the
                 // default's, so the join's params line up with every arm's args.
-                let result = self.ctx.id_store.new_value();
+                let result = self.ctx.func.new_id();
                 let values = self.bound_values();
                 self.enter_block(join, &values, Some(result));
                 Some(result)
@@ -1056,15 +1065,15 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 let layout = Layout::from_size_align(layout_size, layout_align)
                     .expect("array allocation layout");
 
-                let array_id = self.ctx.id_store.new_value();
+                let array_id = self.ctx.func.new_id();
                 self.emit(Instr::Alloc {
                     dst: TypeId { id: array_id, ty },
                     layout,
-                    span: src.start as u32,
+                    span: src.start,
                 });
 
                 // PERF: replace this with StoreImm
-                let len_id = self.ctx.id_store.new_value();
+                let len_id = self.ctx.func.new_id();
                 self.emit(Instr::LoadConst {
                     dst: TypeId {
                         id: len_id,
@@ -1073,25 +1082,18 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     value: i64::try_from(members.len())
                         .expect("Too large of an array, sorry mate")
                         .into(),
-                    span: src.start as u32,
+                    span: src.start,
                 });
                 self.emit(Instr::Store {
                     src: len_id,
                     base: array_id,
                     offset: 0,
-                    span: src.start as u32,
+                    span: src.start,
                 });
 
                 for (i, member) in members.iter().enumerate() {
                     let offset = header_size + member_size * i;
-                    self.lower_node_into(
-                        ast,
-                        *member,
-                        &inner,
-                        array_id,
-                        offset as u32,
-                        src.start as u32,
-                    )?;
+                    self.lower_node_into(ast, *member, &inner, array_id, offset as u32, src.start)?;
                 }
 
                 Some(array_id)
@@ -1101,24 +1103,25 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     unreachable!();
                 };
                 let layout = record_ty.layout();
-                let id = self.ctx.id_store.new_value();
+                let id = self.ctx.func.new_id();
                 self.emit(Instr::Alloc {
                     dst: TypeId { id, ty: record_ty },
                     layout,
-                    span: src.start as u32,
+                    span: src.start,
                 });
 
                 let base = id;
                 for (tok, value) in *fields {
-                    let lex::Type::Ident(name) = tok.t else {
+                    let lex::Type::Ident = tok.t else {
                         unreachable!();
                     };
+                    let name = tok.text(ast.src);
                     let offset = record_ty
                         .field_offset(name)
                         .expect("record field was typechecked")
                         as u32;
                     let field_ty = self.types.get(ast.value_id(*value)).cloned().unwrap();
-                    self.lower_node_into(ast, *value, &field_ty, base, offset, tok.start as u32)?;
+                    self.lower_node_into(ast, *value, &field_ty, base, offset, tok.start)?;
                 }
 
                 Some(base)
@@ -1137,7 +1140,11 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
         ir: J,
     ) -> Result<Vec<Func<'lower, J>, J>, Diagnostic> {
         Lower {
-            ctx: LowerCtx::new_in(self.scratch.clone(), ir.clone()),
+            ctx: LowerCtx::new_in(
+                self.scratch.clone(),
+                Func::new_in("", Id(0), [], None, ir.clone()),
+            ),
+            values: self.values,
             functions: Vec::new_in(ir.clone()),
             root_nodes: 0,
             ir,
@@ -1160,6 +1167,8 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
         // thus reserving this avoids repeated growth
         self.functions.reserve(ast.roots.len() + 1);
         self.func_name_to_id.reserve(ast.roots.len() + 1);
+        // the parser resolves every use to a local bound before it, so no unset entry is read
+        self.values.resize(ast.values, Id(u32::MAX));
 
         self.ctx.func = Func::new_in("entry", Id(0), [], None, self.ir.clone())
             .with_span(ast.entry_span().unwrap_or(0));

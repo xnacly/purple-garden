@@ -17,7 +17,7 @@ impl<'t, A: Allocator> TypecheckOutput<'t, A> {
                 Node::Let { name, rhs, .. } => {
                     use std::fmt::Write as _;
                     let ty = self.type_at(ast.value_id(*rhs));
-                    writeln!(&mut out, "{}: {ty}", name.t.as_str()).unwrap();
+                    writeln!(&mut out, "{}: {ty}", name.text(ast.src)).unwrap();
                 }
                 Node::Fn {
                     name,
@@ -34,7 +34,7 @@ impl<'t, A: Allocator> TypecheckOutput<'t, A> {
                     writeln!(
                         &mut out,
                         "{}: ({args}) -> {}",
-                        name.t.as_str(),
+                        name.text(ast.src),
                         ast.type_display(*return_type)
                     )
                     .unwrap();
@@ -73,18 +73,19 @@ impl<'t, A: Allocator> TypecheckOutput<'t, A> {
 
                 self.render_value(indent, "record", self.type_at(*id), out);
                 for (field, value) in *fields {
-                    let lex::Type::Ident(name) = field.t else {
+                    let lex::Type::Ident = field.t else {
                         unreachable!()
                     };
+                    let name = field.text(ast.src);
                     writeln!(out, "{}field {name}", "  ".repeat(indent + 1)).unwrap();
                     self.render_node(ast, *value, indent + 2, out);
                 }
             }
             Node::Atom { id, raw } => {
-                self.render_value(indent, raw.t.as_str(), self.type_at(*id), out);
+                self.render_value(indent, raw.text(ast.src), self.type_at(*id), out);
             }
-            Node::Ident { id, name } => {
-                self.render_value(indent, name.t.as_str(), self.type_at(*id), out);
+            Node::Ident { id, name, .. } => {
+                self.render_value(indent, name.text(ast.src), self.type_at(*id), out);
             }
             Node::Bin { id, op, lhs, rhs } => {
                 self.render_value(indent, op.t.as_str(), self.type_at(*id), out);
@@ -104,7 +105,7 @@ impl<'t, A: Allocator> TypecheckOutput<'t, A> {
             Node::Let { name, rhs, .. } => {
                 self.render_value(
                     indent,
-                    format!("let {}", name.t.as_str()),
+                    format!("let {}", name.text(ast.src)),
                     self.type_at(ast.value_id(*rhs)),
                     out,
                 );
@@ -127,7 +128,7 @@ impl<'t, A: Allocator> TypecheckOutput<'t, A> {
                     out,
                     "{}fn {}: ({args}) -> {}",
                     "  ".repeat(indent),
-                    name.t.as_str(),
+                    name.text(ast.src),
                     ast.type_display(*return_type)
                 )
                 .unwrap();
@@ -157,7 +158,7 @@ impl<'t, A: Allocator> TypecheckOutput<'t, A> {
             Node::Field { id, target, name } => {
                 self.render_value(
                     indent,
-                    format!(".{}", name.t.as_str()),
+                    format!(".{}", name.text(ast.src)),
                     self.type_at(*id),
                     out,
                 );
@@ -182,12 +183,12 @@ impl<'t, A: Allocator> TypecheckOutput<'t, A> {
             Node::Import { pkgs, .. } => {
                 use std::fmt::Write as _;
                 for pkg in *pkgs {
-                    writeln!(out, "{}import {}", "  ".repeat(indent), pkg.t.as_str()).unwrap();
+                    writeln!(out, "{}import {}", "  ".repeat(indent), pkg.text(ast.src)).unwrap();
                 }
             }
             Node::Extern { name, fns, .. } => {
                 use std::fmt::Write as _;
-                writeln!(out, "{}extern {}", "  ".repeat(indent), name.t.as_str()).unwrap();
+                writeln!(out, "{}extern {}", "  ".repeat(indent), name.text(ast.src)).unwrap();
                 for fun in *fns {
                     let args = fun
                         .args
@@ -199,7 +200,7 @@ impl<'t, A: Allocator> TypecheckOutput<'t, A> {
                         out,
                         "{}fn {}: ({args}) -> {}",
                         "  ".repeat(indent + 1),
-                        fun.name.t.as_str(),
+                        fun.name.text(ast.src),
                         ast.type_display(fun.return_type)
                     )
                     .unwrap();
@@ -212,7 +213,7 @@ impl<'t, A: Allocator> TypecheckOutput<'t, A> {
         use std::fmt::Write as _;
         match ast.node(node_id) {
             Node::Ident { name, .. } => {
-                writeln!(out, "{}callee {}", "  ".repeat(indent), name.t.as_str()).unwrap();
+                writeln!(out, "{}callee {}", "  ".repeat(indent), name.text(ast.src)).unwrap();
             }
             Node::Field { target, name, .. } => match ast.node(*target) {
                 Node::Ident { name: pkg, .. } => {
@@ -220,8 +221,8 @@ impl<'t, A: Allocator> TypecheckOutput<'t, A> {
                         out,
                         "{}callee {}.{}",
                         "  ".repeat(indent),
-                        pkg.t.as_str(),
-                        name.t.as_str()
+                        pkg.text(ast.src),
+                        name.text(ast.src)
                     )
                     .unwrap();
                 }

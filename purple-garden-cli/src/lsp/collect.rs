@@ -40,30 +40,30 @@ fn collect_package_docs(ast: &Ast<'_, '_>, analysis: &mut DocumentAnalysis) {
         else {
             continue;
         };
-        let pkg_name = name.t.as_str();
-        let detail = format!("extern {}", name.t.as_str());
+        let pkg_name = name.text(ast.src);
+        let detail = format!("extern {}", name.text(ast.src));
         let hover = if docs.is_empty() {
             garden_block(detail)
         } else {
-            doc_hover(&detail, docs)
+            doc_hover(ast, &detail, docs)
         };
 
         let mut functions = HashMap::new();
         let mut completions = HashMap::new();
         for fun in *fns {
             let detail = fn_detail(ast, &fun.name, fun.args, fun.return_type);
-            let query = format!("{}.{}", pkg_name, fun.name.t.as_str());
+            let query = format!("{}.{}", pkg_name, fun.name.text(ast.src));
             functions.insert(
-                fun.name.t.as_str().to_owned(),
-                declaration_hover(&detail, fun.docs, &query),
+                fun.name.text(ast.src).to_owned(),
+                declaration_hover(ast, &detail, fun.docs, &query),
             );
             let documentation = Some(if fun.docs.is_empty() {
                 completion::garden_block(&detail)
             } else {
-                doc_hover(&detail, fun.docs)
+                doc_hover(ast, &detail, fun.docs)
             });
             completions.insert(
-                fun.name.t.as_str().to_owned(),
+                fun.name.text(ast.src).to_owned(),
                 PackageFunctionCompletion {
                     detail,
                     documentation,
@@ -111,19 +111,23 @@ fn collect_node(
             ..
         } => {
             let detail = fn_detail(ast, name, args, *return_type);
-            add_decl_hover(analysis, token_span(name), detail.clone(), docs);
-            analysis.add_completion(name.t.as_str(), CompletionItemKind::FUNCTION, Some(detail));
+            add_decl_hover(ast, analysis, token_span(name), detail.clone(), docs);
+            analysis.add_completion(
+                name.text(ast.src),
+                CompletionItemKind::FUNCTION,
+                Some(detail),
+            );
             let types = BumpAlloc::new();
             for (name, ty) in *args {
                 let ty = purple_garden_frontend::type_from_type_expr(ast, *ty, &types);
-                let detail = format!("{}: {}", name.t.as_str(), ty);
+                let detail = format!("{}: {}", name.text(ast.src), ty);
                 analysis.add_garden_hover(token_span(name), detail.clone());
                 analysis.add_completion(
-                    name.t.as_str(),
+                    name.text(ast.src),
                     CompletionItemKind::VARIABLE,
                     Some(detail),
                 );
-                analysis.add_record_completion(name.t.as_str(), &ty);
+                analysis.add_record_completion(name.text(ast.src), &ty);
             }
             collect_nodes(ast, typecheck, body, analysis);
         }
@@ -131,11 +135,15 @@ fn collect_node(
             docs, name, rhs, ..
         } => {
             let ty = type_for_node(ast, typecheck, *rhs).unwrap_or_else(|| "unknown".to_owned());
-            let detail = format!("{}: {}", name.t.as_str(), ty);
-            add_decl_hover(analysis, token_span(name), detail.clone(), docs);
-            analysis.add_completion(name.t.as_str(), CompletionItemKind::VARIABLE, Some(detail));
+            let detail = format!("{}: {}", name.text(ast.src), ty);
+            add_decl_hover(ast, analysis, token_span(name), detail.clone(), docs);
+            analysis.add_completion(
+                name.text(ast.src),
+                CompletionItemKind::VARIABLE,
+                Some(detail),
+            );
             if let Some(ty) = ty_for_node(ast, typecheck, *rhs) {
-                analysis.add_record_completion(name.t.as_str(), ty);
+                analysis.add_record_completion(name.text(ast.src), ty);
             }
             collect_node(ast, typecheck, *rhs, analysis);
         }
@@ -145,7 +153,7 @@ fn collect_node(
             }
             if let Some(ty) = type_for_node(ast, typecheck, node_id) {
                 analysis
-                    .add_garden_hover(token_span(name), format!(".{}: {}", name.t.as_str(), ty));
+                    .add_garden_hover(token_span(name), format!(".{}: {}", name.text(ast.src), ty));
             }
             collect_node(ast, typecheck, *target, analysis);
         }
@@ -168,7 +176,7 @@ fn collect_node(
                 if let Some(ty) = type_for_node(ast, typecheck, *value) {
                     analysis.add_garden_hover(
                         token_span(field),
-                        format!("{}: {}", field.t.as_str(), ty),
+                        format!("{}: {}", field.text(ast.src), ty),
                     );
                 }
                 collect_node(ast, typecheck, *value, analysis);
@@ -190,8 +198,8 @@ fn collect_node(
         }
         Node::Import { pkgs, .. } => {
             for pkg in *pkgs {
-                analysis.add_imported_package(pkg.t.as_str());
-                if let Some(detail) = import_hover(pkg, analysis) {
+                analysis.add_imported_package(pkg.text(ast.src));
+                if let Some(detail) = import_hover(ast, pkg, analysis) {
                     analysis.add_resolved_markdown_hover(token_span(pkg), detail);
                 }
             }
@@ -199,20 +207,26 @@ fn collect_node(
         Node::Extern {
             docs, name, fns, ..
         } => {
-            let detail = format!("extern {}", name.t.as_str());
-            add_decl_hover(analysis, token_span(name), detail, docs);
+            let detail = format!("extern {}", name.text(ast.src));
+            add_decl_hover(ast, analysis, token_span(name), detail, docs);
             for fun in *fns {
                 let detail = fn_detail(ast, &fun.name, fun.args, fun.return_type);
-                add_decl_hover(analysis, token_span(&fun.name), detail.clone(), fun.docs);
+                add_decl_hover(
+                    ast,
+                    analysis,
+                    token_span(&fun.name),
+                    detail.clone(),
+                    fun.docs,
+                );
                 analysis.add_completion(
-                    fun.name.t.as_str(),
+                    fun.name.text(ast.src),
                     CompletionItemKind::FUNCTION,
                     Some(detail),
                 );
                 for (arg, ty) in fun.args {
                     analysis.add_garden_hover(
                         token_span(arg),
-                        format!("{}: {}", arg.t.as_str(), ast.type_display(*ty)),
+                        format!("{}: {}", arg.text(ast.src), ast.type_display(*ty)),
                     );
                 }
             }

@@ -99,18 +99,19 @@ pub(super) fn fn_detail(
 ) -> String {
     let args = args
         .iter()
-        .map(|(name, ty)| format!("{}: {}", name.t.as_str(), ast.type_display(*ty)))
+        .map(|(name, ty)| format!("{}: {}", name.text(ast.src), ast.type_display(*ty)))
         .collect::<Vec<_>>()
         .join(" ");
     format!(
         "fn {}({}) {}",
-        name.t.as_str(),
+        name.text(ast.src),
         args,
         ast.type_display(return_type)
     )
 }
 
 pub(super) fn add_decl_hover(
+    ast: &Ast<'_, '_>,
     analysis: &mut DocumentAnalysis,
     span: Span,
     detail: String,
@@ -119,28 +120,33 @@ pub(super) fn add_decl_hover(
     if docs.is_empty() {
         analysis.add_garden_hover(span, detail);
     } else {
-        let contents = doc_hover(&detail, docs);
+        let contents = doc_hover(ast, &detail, docs);
         analysis.add_resolved_markdown_hover(span, contents.clone());
         analysis.add_declaration_doc(span, contents);
     }
 }
 
-pub(super) fn doc_hover(detail: &str, docs: &[Token<'_>]) -> String {
-    format!("{}\n\n{}", garden_block(detail), doc_text(docs))
+pub(super) fn doc_hover(ast: &Ast<'_, '_>, detail: &str, docs: &[Token<'_>]) -> String {
+    format!("{}\n\n{}", garden_block(detail), doc_text(ast, docs))
 }
 
-pub(super) fn declaration_hover(detail: &str, docs: &[Token<'_>], query: &str) -> String {
+pub(super) fn declaration_hover(
+    ast: &Ast<'_, '_>,
+    detail: &str,
+    docs: &[Token<'_>],
+    query: &str,
+) -> String {
     let body = if docs.is_empty() {
         garden_block(detail)
     } else {
-        doc_hover(detail, docs)
+        doc_hover(ast, detail, docs)
     };
     format!("{}\n{}", body.trim_end(), crate::doc::command(query))
 }
 
-fn doc_text(docs: &[Token<'_>]) -> String {
+fn doc_text(ast: &Ast<'_, '_>, docs: &[Token<'_>]) -> String {
     docs.iter()
-        .map(|doc| doc.t.as_str())
+        .map(|doc| doc.text(ast.src))
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -152,7 +158,7 @@ pub(super) fn call_hover(
 ) -> Option<AnalysisHover> {
     match ast.node(target) {
         Node::Ident { name, .. } => {
-            local_function_hover(ast, name.t.as_str()).map(|markup| AnalysisHover {
+            local_function_hover(ast, name.text(ast.src)).map(|markup| AnalysisHover {
                 span: token_span(name),
                 markup,
             })
@@ -161,8 +167,8 @@ pub(super) fn call_hover(
             let Node::Ident { name: pkg, .. } = ast.node(*target) else {
                 return None;
             };
-            let pkg_name = pkg.t.as_str();
-            let fn_name = name.t.as_str();
+            let pkg_name = pkg.text(ast.src);
+            let fn_name = name.text(ast.src);
             function_hover(pkg_name, fn_name, analysis).map(|contents| AnalysisHover {
                 span: token_span(name),
                 markup: HoverMarkup::Markdown(contents),
@@ -178,9 +184,9 @@ pub(super) fn ident_hover(
     node_id: NodeId,
     name: &Token<'_>,
 ) -> Option<HoverMarkup> {
-    local_function_hover(ast, name.t.as_str()).or_else(|| {
+    local_function_hover(ast, name.text(ast.src)).or_else(|| {
         type_for_node(ast, typecheck, node_id)
-            .map(|ty| HoverMarkup::Garden(format!("{}: {}", name.t.as_str(), ty)))
+            .map(|ty| HoverMarkup::Garden(format!("{}: {}", name.text(ast.src), ty)))
     })
 }
 
@@ -192,12 +198,12 @@ fn local_function_hover(ast: &Ast<'_, '_>, query: &str) -> Option<HoverMarkup> {
             args,
             return_type,
             ..
-        } if name.t.as_str() == query => {
+        } if name.text(ast.src) == query => {
             let detail = fn_detail(ast, name, args, *return_type);
             Some(if docs.is_empty() {
                 HoverMarkup::Garden(detail)
             } else {
-                HoverMarkup::Markdown(doc_hover(&detail, docs))
+                HoverMarkup::Markdown(doc_hover(ast, &detail, docs))
             })
         }
         _ => None,
@@ -227,8 +233,12 @@ fn function_hover(pkg_name: &str, fn_name: &str, analysis: &DocumentAnalysis) ->
     Some(overload_detail(&format!("{pkg_name}.{fn_name}"), &variants))
 }
 
-pub(super) fn import_hover(pkg: &Token<'_>, analysis: &DocumentAnalysis) -> Option<String> {
-    package_hover(pkg.t.as_str(), analysis)
+pub(super) fn import_hover(
+    ast: &Ast<'_, '_>,
+    pkg: &Token<'_>,
+    analysis: &DocumentAnalysis,
+) -> Option<String> {
+    package_hover(pkg.text(ast.src), analysis)
 }
 
 pub(super) fn package_target_hover(
@@ -239,7 +249,7 @@ pub(super) fn package_target_hover(
     let Node::Ident { name, .. } = ast.node(target) else {
         return None;
     };
-    package_hover(name.t.as_str(), analysis).map(|detail| (token_span(name), detail))
+    package_hover(name.text(ast.src), analysis).map(|detail| (token_span(name), detail))
 }
 
 fn package_hover(pkg_name: &str, analysis: &DocumentAnalysis) -> Option<String> {

@@ -1,6 +1,7 @@
 use std::alloc::Allocator;
 
 use crate::ir::Scratch;
+use purple_garden_allocators::bump::Arena;
 use purple_garden_ir::{self as ir, Instr, TypeId, constant::Const};
 
 /// Constant-fold pure syscalls whose arguments are all compile-time constants.
@@ -8,10 +9,18 @@ use purple_garden_ir::{self as ir, Instr, TypeId, constant::Const};
 /// This pass is intentionally scaffolded around the eligibility analysis first:
 /// `Instr::Sys` now carries the resolved function definition, so all data needed
 /// to decide whether a syscall *can* fold is local to the IR.
-pub fn const_fold_syscalls<F: Allocator, S: Allocator>(
-    fun: &mut ir::Func<'_, F>,
+pub fn const_fold_syscalls<'f, F: Arena + Clone + 'f, S: Allocator>(
+    fun: &mut ir::Func<'f, F>,
     scratch: &mut Scratch<'_, S>,
 ) {
+    // a folded string lives in the IR's arena, so the IR owns no strings and needs no drop
+    let ir = fun.blocks.allocator().clone();
+    let alloc_str = |s: &str| -> &'f str {
+        let mut bytes = Vec::with_capacity_in(s.len(), ir.clone());
+        bytes.extend_from_slice(s.as_bytes());
+        std::str::from_utf8(bytes.leak()).expect("copied from a str")
+    };
+
     for bi in 0..fun.blocks.len() {
         if fun.blocks[bi].tombstone {
             continue;
@@ -36,7 +45,7 @@ pub fn const_fold_syscalls<F: Allocator, S: Allocator>(
                 continue;
             };
 
-            let Some(value) = (candidate.eval)(&candidate.args) else {
+            let Some(value) = (candidate.eval)(&candidate.args, &alloc_str) else {
                 continue;
             };
 
@@ -119,6 +128,7 @@ mod tests {
     use super::syscall_fold_candidate;
     use crate::ir::Scratch;
     use crate::ir::dce;
+    use purple_garden_allocators::bump::BumpAlloc;
     use purple_garden_ir::{
         Block, EMPTY_PARAMS, Func, Id, Instr, TypeId, constant::Const, ptype::Type,
     };
@@ -127,7 +137,7 @@ mod tests {
 
     unsafe extern "C" fn test_syscall(_: *mut c_void) {}
 
-    fn double_int<'c>(args: &[Const<'c>]) -> Option<Const<'c>> {
+    fn double_int<'c>(args: &[Const<'c>], _: &dyn Fn(&str) -> &'c str) -> Option<Const<'c>> {
         let Const::Int(value) = args.first()? else {
             return None;
         };
@@ -194,7 +204,10 @@ mod tests {
             syscall_fold_candidate(&instr, &params, &scratch, &previous).expect("fold candidate");
         assert_eq!(candidate.args, vec![Const::Int(7)]);
         assert_eq!(candidate.dst.id, Id(1));
-        assert_eq!((candidate.eval)(&candidate.args), Some(Const::Int(14)));
+        assert_eq!(
+            (candidate.eval)(&candidate.args, &|_| unreachable!()),
+            Some(Const::Int(14))
+        );
         assert_eq!(candidate.span, 12);
     }
 
@@ -232,13 +245,14 @@ mod tests {
 
     #[test]
     fn impure_syscalls_stay_in_place() {
-        let mut fun = Func::new("entry", Id(0), Vec::new(), Some(Type::Int));
+        let arena: &BumpAlloc = Box::leak(Box::new(BumpAlloc::new()));
+        let mut fun = Func::new_in("entry", Id(0), [], Some(Type::Int), arena);
         let args0 = fun.intern_params([Id(0)]);
         let block = Id(0);
         fun.blocks.push(Block {
             tombstone: false,
             id: block,
-            instructions: Vec::new(),
+            instructions: Vec::new_in(arena),
             params: EMPTY_PARAMS,
             term: None,
         });
@@ -273,13 +287,14 @@ mod tests {
 
     #[test]
     fn folds_pure_syscalls_with_const_args() {
-        let mut fun = Func::new("entry", Id(0), Vec::new(), Some(Type::Int));
+        let arena: &BumpAlloc = Box::leak(Box::new(BumpAlloc::new()));
+        let mut fun = Func::new_in("entry", Id(0), [], Some(Type::Int), arena);
         let args0 = fun.intern_params([Id(0)]);
         let block = Id(0);
         fun.blocks.push(Block {
             tombstone: false,
             id: block,
-            instructions: Vec::new(),
+            instructions: Vec::new_in(arena),
             params: EMPTY_PARAMS,
             term: None,
         });
@@ -323,7 +338,7 @@ mod tests {
 
     #[test]
     fn dce_removes_dead_const_inputs_after_syscall_fold() {
-        fn strlen_eval<'c>(args: &[Const<'c>]) -> Option<Const<'c>> {
+        fn strlen_eval<'c>(args: &[Const<'c>], _: &dyn Fn(&str) -> &'c str) -> Option<Const<'c>> {
             let Const::Str(s) = args.first()? else {
                 return None;
             };
@@ -345,13 +360,14 @@ mod tests {
             native: None,
         };
 
-        let mut fun = Func::new("entry", Id(0), Vec::new(), Some(Type::Int));
+        let arena: &BumpAlloc = Box::leak(Box::new(BumpAlloc::new()));
+        let mut fun = Func::new_in("entry", Id(0), [], Some(Type::Int), arena);
         let args0 = fun.intern_params([Id(0)]);
         let block = Id(0);
         fun.blocks.push(Block {
             tombstone: false,
             id: block,
-            instructions: Vec::new(),
+            instructions: Vec::new_in(arena),
             params: EMPTY_PARAMS,
             term: None,
         });
@@ -400,11 +416,14 @@ mod tests {
 
     #[test]
     fn folds_cascading_pure_syscalls_in_one_pass() {
-        fn repeat_eval<'c>(args: &[Const<'c>]) -> Option<Const<'c>> {
+        fn repeat_eval<'c>(
+            args: &[Const<'c>],
+            alloc_str: &dyn Fn(&str) -> &'c str,
+        ) -> Option<Const<'c>> {
             let [Const::Str(s), Const::Int(n)] = args else {
                 return None;
             };
-            Some(Const::from(s.repeat(*n as usize)))
+            Some(Const::Str(alloc_str(&s.repeat(*n as usize))))
         }
 
         static REPEAT_FN: purple_garden_ir::Fn<'static> = purple_garden_ir::Fn {
@@ -422,14 +441,15 @@ mod tests {
             native: None,
         };
 
-        let mut fun = Func::new("entry", Id(0), Vec::new(), Some(Type::Str));
+        let arena: &BumpAlloc = Box::leak(Box::new(BumpAlloc::new()));
+        let mut fun = Func::new_in("entry", Id(0), [], Some(Type::Str), arena);
         let args0 = fun.intern_params([Id(0), Id(1)]);
         let args1 = fun.intern_params([Id(3), Id(2)]);
         let block = Id(0);
         fun.blocks.push(Block {
             tombstone: false,
             id: block,
-            instructions: Vec::new(),
+            instructions: Vec::new_in(arena),
             params: EMPTY_PARAMS,
             term: None,
         });
@@ -494,16 +514,16 @@ mod tests {
         assert!(matches!(
             fun.blocks[block.0 as usize].instructions[3],
             Instr::LoadConst {
-                value: Const::Str(ref s),
+                value: Const::Str("aa"),
                 ..
-            } if s == "aa"
+            }
         ));
         assert!(matches!(
             fun.blocks[block.0 as usize].instructions[4],
             Instr::LoadConst {
-                value: Const::Str(ref s),
+                value: Const::Str("aaaaaa"),
                 ..
-            } if s == "aaaaaa"
+            }
         ));
     }
 }

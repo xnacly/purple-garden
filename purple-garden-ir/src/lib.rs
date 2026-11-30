@@ -33,7 +33,12 @@ pub use crate::facts::Facts;
 use crate::ptype::Type;
 use purple_garden_shared::BuiltinFn;
 
-pub type ConstEvalFn = for<'args, 'c> fn(&'args [Const<'c>]) -> Option<Const<'c>>;
+/// Folds a pure builtin over constant args, a string it produces is placed with the passed
+/// allocator, so it lives as long as the IR
+pub type ConstEvalFn = for<'args, 'a, 'c> fn(
+    &'args [Const<'c>],
+    &'a dyn std::ops::Fn(&str) -> &'c str,
+) -> Option<Const<'c>>;
 
 /// A builtin's entry for native code, erased: SysV `extern "C"` taking the vm first, Double
 /// arguments and result as `f64` and everything else as one `Value` word
@@ -486,6 +491,7 @@ pub struct Func<'f, A: Allocator = Global> {
     pub entries_pool: Pool<(Const<'f>, Const<'f>), A>,
     /// Set by `opt::facts`, the last pass.
     pub facts: Facts<A>,
+    next_id: u32,
 }
 
 /// The lists of one kind of a function, back to back in one allocation and
@@ -552,6 +558,11 @@ impl<'f, A: Allocator + Clone> Func<'f, A> {
     ) -> Self {
         let mut func_params = Vec::new_in(alloc.clone());
         func_params.extend(params);
+        let next_id = func_params
+            .iter()
+            .map(|p: &TypeId| p.id.0 + 1)
+            .max()
+            .unwrap_or(0);
         let mut params_pool = Pool::new_in(alloc.clone());
         params_pool.intern([]);
         Self {
@@ -566,6 +577,7 @@ impl<'f, A: Allocator + Clone> Func<'f, A> {
             cases_pool: Pool::new_in(alloc.clone()),
             facts: Facts::new_in(alloc.clone()),
             entries_pool: Pool::new_in(alloc),
+            next_id,
         }
     }
 }
@@ -651,24 +663,20 @@ impl Func<'_> {
 
 impl<A: Allocator> Func<'_, A> {
     /// One past the highest id defined in self
+    #[must_use]
     pub fn next_id(&self) -> u32 {
-        let params = self.params.iter().map(|p| p.id);
-        let block_params = self
-            .blocks
-            .iter()
-            .flat_map(|b| self.params(b.params))
-            .copied();
-        let defs = self
-            .blocks
-            .iter()
-            .flat_map(|b| &b.instructions)
-            .filter_map(Func::def_of);
-        params
-            .chain(block_params)
-            .chain(defs)
-            .map(|id| id.0 + 1)
-            .max()
-            .unwrap_or(0)
+        self.next_id
+    }
+
+    pub fn new_id(&mut self) -> Id {
+        Id(self.reserve_ids(1))
+    }
+
+    /// Hand out `n` ids at once, returns the first
+    pub fn reserve_ids(&mut self, n: u32) -> u32 {
+        let first = self.next_id;
+        self.next_id += n;
+        first
     }
 
     /// Call f(id) with each value defined in an instr

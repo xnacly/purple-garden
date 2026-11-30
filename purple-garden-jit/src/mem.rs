@@ -31,9 +31,8 @@ impl CodeArena {
 }
 
 impl<P: Pages> CodeArena<P> {
-    /// Typical programs need under 1 KiB of native code, the largest example
-    /// 64 KiB. Functions past the end stay bytecode.
-    const CAPACITY: usize = 64 << 10;
+    /// Only reserved, pages are committed on first write.
+    const CAPACITY: usize = 64 << 20;
     /// Function entries start on 16 bytes so the decoder fetches a whole
     /// first block.
     const ALIGN: usize = 16;

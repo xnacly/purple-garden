@@ -36,10 +36,11 @@ impl Span {
     /// Span the bytes occupied by a token's textual representation.
     #[must_use]
     pub fn from_token(token: &Token<'_>) -> Self {
-        if matches!(token.t, Type::S(_)) {
-            Self::new(token.start.saturating_add(1), token.t.as_str().len())
+        let (start, len) = (token.start as usize, token.len as usize);
+        if matches!(token.t, Type::S) {
+            Self::new(start.saturating_add(1), len.saturating_sub(2))
         } else {
-            Self::new(token.start, token.t.as_str().len())
+            Self::new(start, len)
         }
     }
 }

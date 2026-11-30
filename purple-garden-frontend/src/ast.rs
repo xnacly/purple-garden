@@ -20,6 +20,7 @@ pub struct Ast<'src, 'ast> {
     pub types: &'ast [TypeExpr<'src, 'ast>],
     /// Number of value ids the parser handed out, every `Node` id is below it
     pub values: usize,
+    pub src: &'src [u8],
 }
 
 impl<'src, 'ast> Ast<'src, 'ast> {
@@ -147,10 +148,10 @@ impl<'src, 'ast> Ast<'src, 'ast> {
     fn node_start(&self, id: NodeId) -> Option<u32> {
         Some(match self.node(id) {
             Node::Atom { raw, .. } | Node::Ident { name: raw, .. } => raw.start,
-            Node::Bin { lhs, op, .. } => self.node_start(*lhs).unwrap_or(op.start as u32) as usize,
+            Node::Bin { lhs, op, .. } => self.node_start(*lhs).unwrap_or(op.start),
             Node::Unary { op, .. } => op.start,
             Node::Array { members, .. } => {
-                members.first().and_then(|&node| self.node_start(node))? as usize
+                members.first().and_then(|&node| self.node_start(node))?
             }
             Node::Let { name, .. } | Node::Fn { name, .. } => name.start,
             Node::Match { cases, default, .. } => cases
@@ -158,13 +159,13 @@ impl<'src, 'ast> Ast<'src, 'ast> {
                 .map(|((token, _), _)| token.start)
                 .unwrap_or(default.0.start),
             Node::Call { target, .. } | Node::Field { target, .. } | Node::Index { target, .. } => {
-                self.node_start(*target)? as usize
+                self.node_start(*target)?
             }
             Node::Cast { src, .. }
             | Node::Import { src, .. }
             | Node::Extern { src, .. }
             | Node::Record { src, .. } => src.start,
-        } as u32)
+        })
     }
 
     #[must_use]
@@ -216,7 +217,13 @@ pub enum Node<'src, 'ast> {
     Atom { id: usize, raw: Token<'src> },
 
     /// <identifier>
-    Ident { id: usize, name: Token<'src> },
+    Ident {
+        id: usize,
+        name: Token<'src>,
+        /// Value id of the local `name` refers to, `None` if no local of the function is named
+        /// so (a function, a package or an unbound name)
+        binding: Option<usize>,
+    },
 
     /// <lhs> <op> <rhs>
     Bin {
@@ -233,7 +240,7 @@ pub enum Node<'src, 'ast> {
         rhs: NodeId,
     },
 
-    /// let <name> = <rhs>
+    /// let <name> = <rhs>, the bound value's id is [`Node::bound_id`]
     Let {
         id: usize,
         docs: &'ast [Token<'src>],
@@ -337,6 +344,18 @@ pub struct ExternFn<'src, 'ast> {
 }
 
 impl Node<'_, '_> {
+    /// Value id of the `i`-th arg of the fn with value id `fn_id`
+    #[must_use]
+    pub fn arg_id(fn_id: usize, i: usize) -> usize {
+        fn_id + 1 + i
+    }
+
+    /// Value id of the value bound by the let with value id `let_id`
+    #[must_use]
+    pub fn bound_id(let_id: usize) -> usize {
+        let_id + 1
+    }
+
     #[must_use]
     fn value_id(&self) -> usize {
         match self {
@@ -379,8 +398,8 @@ pub struct TypeDisplay<'ast, 'src> {
 impl Display for TypeDisplay<'_, '_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.ast.ty(self.id) {
-            TypeExpr::Atom(token) => write!(f, "{}", token.t.as_str()),
-            TypeExpr::Foreign(token) => write!(f, "Foreign<{}>", token.t.as_str()),
+            TypeExpr::Atom(token) => write!(f, "{}", token.text(self.ast.src)),
+            TypeExpr::Foreign(token) => write!(f, "Foreign<{}>", token.text(self.ast.src)),
             TypeExpr::Option(type_expr) => {
                 write!(f, "Option<{}>", self.ast.type_display(*type_expr))
             }
@@ -394,7 +413,12 @@ impl Display for TypeDisplay<'_, '_> {
                         if i > 0 {
                             write!(f, " ")?;
                         }
-                        write!(f, "{}: {}", key.t.as_str(), self.ast.type_display(*value))?;
+                        write!(
+                            f,
+                            "{}: {}",
+                            key.text(self.ast.src),
+                            self.ast.type_display(*value)
+                        )?;
                     }
                     write!(f, ">")
                 }
@@ -403,12 +427,12 @@ impl Display for TypeDisplay<'_, '_> {
     }
 }
 
-impl Ast<'_, '_> {
-    fn fmt_ident_token<'src>(token: &Token<'src>) -> &'src str {
-        let Type::Ident(name) = token.t else {
+impl<'src> Ast<'src, '_> {
+    fn fmt_ident_token(&self, token: &Token<'src>) -> &'src str {
+        let Type::Ident = token.t else {
             unreachable!();
         };
-        name
+        token.text(self.src)
     }
 
     fn fmt_arg_list(
@@ -424,7 +448,7 @@ impl Ast<'_, '_> {
             write!(
                 f,
                 "{}: {}",
-                Self::fmt_ident_token(name),
+                self.fmt_ident_token(name),
                 self.type_display(*ty)
             )?;
         }
@@ -436,16 +460,16 @@ impl Ast<'_, '_> {
             Node::Record { fields, .. } => {
                 write!(f, "(record")?;
                 for (name, value) in *fields {
-                    write!(f, " {}: ", Self::fmt_ident_token(name))?;
+                    write!(f, " {}: ", self.fmt_ident_token(name))?;
                     self.fmt_node_inline(*value, f)?;
                 }
                 write!(f, ")")
             }
             Node::Atom { raw, .. } => match raw.t {
-                Type::S(s) => write!(f, "\"{s}\""),
-                _ => write!(f, "{}", raw.t.as_str()),
+                Type::S => write!(f, "\"{}\"", raw.text(self.src)),
+                _ => write!(f, "{}", raw.text(self.src)),
             },
-            Node::Ident { name, .. } => write!(f, "{}", Self::fmt_ident_token(name)),
+            Node::Ident { name, .. } => write!(f, "{}", self.fmt_ident_token(name)),
             Node::Bin { op, lhs, rhs, .. } => {
                 write!(f, "({} ", op.t.as_str())?;
                 self.fmt_node_inline(*lhs, f)?;
@@ -483,7 +507,7 @@ impl Ast<'_, '_> {
             Node::Field { target, name, .. } => {
                 write!(f, "(field target: ")?;
                 self.fmt_node_inline(*target, f)?;
-                write!(f, " name: {})", Self::fmt_ident_token(name))
+                write!(f, " name: {})", self.fmt_ident_token(name))
             }
             Node::Index { target, index, .. } => {
                 write!(f, "(index target: ")?;
@@ -493,7 +517,7 @@ impl Ast<'_, '_> {
                 write!(f, ")")
             }
             Node::Let { name, rhs, .. } => {
-                write!(f, "(let {} ", Self::fmt_ident_token(name))?;
+                write!(f, "(let {} ", self.fmt_ident_token(name))?;
                 self.fmt_node_inline(*rhs, f)?;
                 write!(f, ")")
             }
@@ -512,7 +536,7 @@ impl Ast<'_, '_> {
         let pad = "  ".repeat(indent);
 
         for (name, value) in fields {
-            write!(f, "{}{}: ", pad, Self::fmt_ident_token(name))?;
+            write!(f, "{}{}: ", pad, self.fmt_ident_token(name))?;
             if let Node::Record { fields, .. } = self.node(*value) {
                 if fields.is_empty() {
                     writeln!(f, "(record)")?;
@@ -553,10 +577,10 @@ impl Ast<'_, '_> {
                 writeln!(f, "{pad})")
             }
             Node::Atom { raw, .. } => match raw.t {
-                Type::S(s) => writeln!(f, "{pad}\"{s}\""),
-                _ => writeln!(f, "{}{}", pad, raw.t.as_str()),
+                Type::S => writeln!(f, "{pad}\"{}\"", raw.text(self.src)),
+                _ => writeln!(f, "{}{}", pad, raw.text(self.src)),
             },
-            Node::Ident { name, .. } => writeln!(f, "{}{}", pad, Self::fmt_ident_token(name)),
+            Node::Ident { name, .. } => writeln!(f, "{}{}", pad, self.fmt_ident_token(name)),
             Node::Bin { op, lhs, rhs, .. } => {
                 writeln!(f, "{}({}", pad, op.t.as_str())?;
                 self.fmt_node_sexpr(*lhs, f, indent + 1)?;
@@ -576,7 +600,7 @@ impl Ast<'_, '_> {
                 writeln!(f, "{pad})")
             }
             Node::Let { name, rhs, .. } => {
-                writeln!(f, "{}(let {}", pad, Self::fmt_ident_token(name))?;
+                writeln!(f, "{}(let {}", pad, self.fmt_ident_token(name))?;
                 self.fmt_node_sexpr(*rhs, f, indent + 1)?;
                 writeln!(f, "{pad})")
             }
@@ -587,7 +611,7 @@ impl Ast<'_, '_> {
                 return_type,
                 ..
             } => {
-                write!(f, "{}(fn {} ", pad, Self::fmt_ident_token(name))?;
+                write!(f, "{}(fn {} ", pad, self.fmt_ident_token(name))?;
                 self.fmt_arg_list(f, args)?;
                 writeln!(f, " -> {}", self.type_display(*return_type))?;
                 for node in *body {
@@ -638,19 +662,19 @@ impl Ast<'_, '_> {
             Node::Import { pkgs, .. } => {
                 write!(f, "{pad}(import")?;
                 for pkg in *pkgs {
-                    let Token { t: Type::S(s), .. } = pkg else {
+                    let Token { t: Type::S, .. } = pkg else {
                         unreachable!();
                     };
-                    write!(f, " \"{s}\"")?;
+                    write!(f, " \"{}\"", pkg.text(self.src))?;
                 }
                 writeln!(f, ")")
             }
             Node::Extern { name, fns, .. } => {
                 let child_pad = "  ".repeat(indent + 1);
 
-                writeln!(f, "{}(extern \"{}\"", pad, name.t.as_str())?;
+                writeln!(f, "{}(extern \"{}\"", pad, name.text(self.src))?;
                 for fun in *fns {
-                    write!(f, "{}(fn {} ", child_pad, Self::fmt_ident_token(&fun.name))?;
+                    write!(f, "{}(fn {} ", child_pad, self.fmt_ident_token(&fun.name))?;
                     self.fmt_arg_list(f, fun.args)?;
                     writeln!(f, " -> {})", self.type_display(fun.return_type))?;
                 }
@@ -662,7 +686,7 @@ impl Ast<'_, '_> {
                 writeln!(f, "{pad}(field")?;
                 writeln!(f, "{child_pad}target:")?;
                 self.fmt_node_sexpr(*target, f, indent + 2)?;
-                writeln!(f, "{}name: {}", child_pad, Self::fmt_ident_token(name))?;
+                writeln!(f, "{}name: {}", child_pad, self.fmt_ident_token(name))?;
                 writeln!(f, "{pad})")
             }
             Node::Index { target, index, .. } => {

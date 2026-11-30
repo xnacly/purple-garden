@@ -44,7 +44,7 @@ pub mod mem;
 pub use mem::CodeArena;
 use purple_garden_ir as ir;
 use purple_garden_runtime::{BuiltinFn, Value};
-use purple_garden_shared::xralloc2;
+use purple_garden_shared::{hash::FxBuildHasher, xralloc2};
 use std::{
     alloc::{Allocator, Global},
     collections::HashMap,
@@ -96,7 +96,7 @@ impl<S: Allocator + Clone> Jit<S> {
         let result = self.compile_func_with_liveness(
             func,
             &liveness,
-            &HashMap::new(),
+            &HashMap::default(),
             &[],
             &HashMap::new(),
             0,
@@ -113,7 +113,7 @@ impl<S: Allocator + Clone> Jit<S> {
         &mut self,
         func: &ir::Func<'ir, F>,
         liveness: &[(u32, u32)],
-        globals: &HashMap<ir::Const<'ir>, u32>,
+        globals: &HashMap<ir::Const<'ir>, u32, FxBuildHasher>,
         strings: &[Value],
         natives: &Natives<impl Allocator>,
         at: usize,
@@ -1086,7 +1086,7 @@ mod tests_x86 {
         let mut liveness = Vec::new();
         func.live_set_into(&mut liveness);
         let mut jit = Jit::new();
-        jit.compile_func_with_liveness(func, &liveness, &HashMap::new(), &[], natives, at)
+        jit.compile_func_with_liveness(func, &liveness, &HashMap::default(), &[], natives, at)
             .expect("jit function");
         jit.code().to_vec()
     }
