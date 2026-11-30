@@ -250,7 +250,7 @@ impl<'vm> Vm<'vm> {
             .checked_sub(1)
             .map(|at| self.bytecode[at])
             .filter(|header| header.tag() == Tag::Meta)
-            .map_or(0, |header| usize::from(header.u8()));
+            .map_or(0, |header| usize::from(header.u8u5().0));
         if len < REGISTER_COUNT + slots {
             return Err(Anomaly::StackOverflow { pc });
         }
@@ -878,13 +878,13 @@ mod ops {
     fn call_reserves_callee_slots() {
         let mut vm = Vm::new(VmConfig::default());
         vm.bytecode = packed([
-            Op::Meta { slots: 1 },
+            Op::Meta { slots: 1, argc: 0 },
             Op::LoadI { dst: 0, value: 10 },
             Op::StoreSlot { slot: 0, src: 0 },
             Op::Call { func: 7, base: 0 },
             Op::LoadSlot { dst: 1, slot: 0 },
             Op::Ret { src: 0 },
-            Op::Meta { slots: 1 },
+            Op::Meta { slots: 1, argc: 0 },
             Op::LoadI { dst: 0, value: 99 },
             Op::StoreSlot { slot: 0, src: 0 },
             Op::Ret { src: 0 },
@@ -945,7 +945,7 @@ mod ops {
             Op::Call { func: 4, base: 0 },
             Op::LoadI { dst: 2, value: 99 },
             Op::Jmp { target: 6 }, // skip over callee
-            Op::Meta { slots: 0 },
+            Op::Meta { slots: 0, argc: 0 },
             Op::LoadI { dst: 1, value: 7 },
             Op::Ret { src: 0 },
             Op::Nop, // jump landing
@@ -966,7 +966,7 @@ mod ops {
                 rhs: 1,
             },
             Op::Jmp { target: 8 },
-            Op::Meta { slots: 0 },
+            Op::Meta { slots: 0, argc: 0 },
             Op::IAddI {
                 dst: 1,
                 lhs: 0,

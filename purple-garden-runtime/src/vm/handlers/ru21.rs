@@ -83,7 +83,7 @@ pub(super) unsafe fn call<const B: bool>(
         }
 
         // The callee's window must end below its slots
-        let slots = (*code.add(func as usize - 1)).u8();
+        let (slots, _) = (*code.add(func as usize - 1)).u8u5();
         let floor = vm.floor.wrapping_sub(usize::from(slots));
         let regs = regs.add(base as usize);
         trap_if!(
@@ -100,6 +100,57 @@ pub(super) unsafe fn call<const B: bool>(
         };
         vm.floor = floor;
         vm.frame_depth = depth + 1;
+        next!(vm, regs, code, func as usize)
+    }
+}
+
+pub(super) unsafe fn tail<const B: bool>(
+    vm: V,
+    code: *const Packed,
+    pc: usize,
+    op: Packed,
+    regs: R,
+) -> usize {
+    unsafe {
+        let vm = &mut *vm;
+        let func = op.ru21().1;
+        if B {
+            vm.backtrace.push(func as usize);
+        }
+
+        let (slots, argc) = (*code.add(func as usize - 1)).u8u5();
+        let base = op.r();
+        // bc only gives a tail call a window for up to op::TAIL_WINDOW_ARGS args. The window is above
+        // r0, so copying forwards is fine with them overlapping. Straight line on purpose: as a
+        // loop LLVM vectorizes or unrolls it and every Tail pays for the registers that takes.
+        if base != 0 {
+            let src = regs.add(base as usize);
+            *regs = *src;
+            if argc > 1 {
+                *regs.add(1) = *src.add(1);
+            }
+            if argc > 2 {
+                *regs.add(2) = *src.add(2);
+            }
+            if argc > 3 {
+                *regs.add(3) = *src.add(3);
+            }
+        }
+        // The callee reuses the frame, its slots replace ours. Slots it doesn't need may stay
+        // reserved, Op::Ret drops them. The root frame from Vm::new keeps frame_depth above 0.
+        if slots != 0 {
+            let floor = vm
+                .frames
+                .get_unchecked(vm.frame_depth - 1)
+                .floor
+                .wrapping_sub(usize::from(slots));
+            trap_if!(
+                vm,
+                regs.wrapping_add(REGISTER_COUNT) > floor,
+                Anomaly::StackOverflow { pc }
+            );
+            vm.floor = floor;
+        }
         next!(vm, regs, code, func as usize)
     }
 }

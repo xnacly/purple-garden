@@ -13,7 +13,7 @@ use purple_garden_allocators::page::Pages;
 use purple_garden_ir::{self as ir, Func, Id, TypeId, constant::Const, ptype};
 use purple_garden_runtime::{
     AllocType, BuiltinFn, DebugInfo, REGISTER_COUNT, Value, Vm, VmConfig,
-    op::{LookupTable, Op, SwitchKind, SwitchTable},
+    op::{LookupTable, Op, SwitchKind, SwitchTable, TAIL_WINDOW_ARGS},
     string,
 };
 use purple_garden_shared::config::Config;
@@ -564,7 +564,7 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
         self.prealloc(fun);
 
         self.cur_span = fun.span;
-        let meta = self.emit(Op::Meta { slots: 0 });
+        let meta = self.emit(Op::Meta { slots: 0, argc: 0 });
 
         // binding the id of a function to its context
         let pc = self.buf.len();
@@ -632,6 +632,10 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
         self.buf[meta] = Op::Meta {
             slots: u8::try_from(self.regalloc.slots() + self.save_slots)
                 .expect("slots past Op::Meta's 8 bit count"),
+            argc: u8::try_from(fun.params.len())
+                .ok()
+                .filter(|&argc| argc < 32)
+                .expect("params past Op::Meta's 5 bit count"),
         };
 
         for i in pc..self.buf.len() {
@@ -1124,10 +1128,19 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
                 };
 
                 let args = fun.params(*args);
-                self.emit_arg_shuffle(args, 0);
+                let window = match target {
+                    CcCallTarget::Bc { .. } => self.tail_window(args),
+                    CcCallTarget::Native { .. } => None,
+                };
+                if window.is_none() {
+                    self.emit_arg_shuffle(args, 0);
+                }
                 match target {
                     CcCallTarget::Bc { pc } => {
-                        self.emit(Op::Tail { func: pc as u32 });
+                        self.emit(Op::Tail {
+                            func: pc as u32,
+                            base: window.unwrap_or(0),
+                        });
                     }
                     CcCallTarget::Native {
                         idx,
@@ -1143,6 +1156,22 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
                 }
             }
         }
+    }
+
+    /// Where the args of a tail call already sit next to each other, if not in `r0..`: then
+    /// [`Op::Tail`] copies them down instead of moves. Only if no arg has to move there, moving
+    /// into a window and copying down puts two hops on the loop's dependency chain.
+    fn tail_window(&self, args: &[Id]) -> Option<u8> {
+        if args.len() > TAIL_WINDOW_ARGS {
+            return None;
+        }
+        let reg = |arg: Id| match self.location(arg) {
+            Location::Reg(reg) => Some(reg.num()),
+            Location::Stack(_) => None,
+        };
+        let first = reg(*args.first()?)?;
+        (first != 0 && (0..).zip(args).all(|(i, &arg)| reg(arg) == Some(first + i)))
+            .then_some(first)
     }
 
     /// `owner` is the function `i` belongs to, it holds the lists `i` refers to.
@@ -1505,7 +1534,7 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
                 | Op::JmpDNLe { target, .. } => {
                     *target = old_to_new[*target as usize];
                 }
-                Op::Call { func, .. } | Op::Tail { func } => {
+                Op::Call { func, .. } | Op::Tail { func, .. } => {
                     *func = old_to_new[*func as usize] as u32;
                 }
                 _ => {}

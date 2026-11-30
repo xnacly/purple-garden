@@ -269,12 +269,10 @@ impl<'dis, S: std::alloc::Allocator + Clone, A: std::alloc::Allocator + Clone>
                 Op::Jmp { target } => {
                     format!("jmp {target:04x} <{}>", target_label(*target, cur_func))
                 }
-                Op::Tail { func } => {
-                    format!(
-                        "tail {func:04x} <{}>",
-                        funcs_by_pc.get(func).unwrap().name()
-                    )
-                }
+                Op::Tail { func, base } => format!(
+                    "tail {func:04x} <{}>, base r{base}",
+                    funcs_by_pc.get(func).unwrap().name()
+                ),
                 Op::JmpT { cond, target } => format!(
                     "jmpt r{cond}, {target:04x} <{}>",
                     target_label(*target, cur_func)
@@ -392,7 +390,7 @@ impl<'dis, S: std::alloc::Allocator + Clone, A: std::alloc::Allocator + Clone>
                     format!("cast_to_double r{dst}, r{src}")
                 }
                 Op::Nop => "nop".into(),
-                Op::Meta { slots } => format!("meta slots={slots}"),
+                Op::Meta { slots, argc } => format!("meta slots={slots} argc={argc}"),
             }
         };
 

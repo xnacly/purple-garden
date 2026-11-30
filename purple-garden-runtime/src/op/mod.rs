@@ -304,9 +304,11 @@ ops! {
         table: u16,
     },
     /// Tail call: jump to `func` (an absolute pc) without growing the
-    /// callstack. Same calling convention as [`Op::Call`].
+    /// callstack. The callee reuses the frame: its args, the [`Op::Meta`] `argc` registers from
+    /// `r{base}`, are copied down to `r0` first, at most [`TAIL_WINDOW_ARGS`] unless `base` is 0.
     Tail {
         func: u32,
+        base: u8,
     },
 
     /// Call the function whose bytecode starts at pc `func`.
@@ -412,12 +414,16 @@ ops! {
     Halt,
     Nop,
     /// Never executed: the word in front of every bytecode function. [`Op::Call`],
-    /// [`Op::Tail`] and [`Vm::run`] read it at `func - 1` to reserve the function's `slots`.
-    /// The bits past `slots` are reserved.
+    /// [`Op::Tail`] and [`Vm::run`] read it at `func - 1` to reserve the function's `slots`,
+    /// [`Op::Tail`] also for how many args, `argc`, to move. The bits past `argc` are reserved.
     Meta {
         slots: u8,
+        argc: u8,
     },
 }
+
+/// Args an [`Op::Tail`] with a non-zero `base` copies at most.
+pub const TAIL_WINDOW_ARGS: usize = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]

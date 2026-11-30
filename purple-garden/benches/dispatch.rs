@@ -240,7 +240,7 @@ pub fn bench_call_dispatch(c: &mut Criterion) {
         b.iter_batched(
             || {
                 let mut bc = Vec::with_capacity(OP_CODE_SIZE + 4);
-                bc.push(Op::Meta { slots: 0 });
+                bc.push(Op::Meta { slots: 0, argc: 0 });
                 bc.push(Op::Ret { src: 0 });
                 for _ in 0..OP_CODE_SIZE {
                     bc.push(Op::Call { func: 1, base: 0 });
