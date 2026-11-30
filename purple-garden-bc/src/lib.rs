@@ -1182,7 +1182,10 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
 
                 if tail_clobbers_callee_saved {
                     match target {
-                        CcCallTarget::Bc { pc } => self.emit(Op::Call { func: pc as u32 }),
+                        CcCallTarget::Bc { pc } => self.emit(Op::Call {
+                            func: pc as u32,
+                            base: 0,
+                        }),
                         CcCallTarget::Native {
                             idx,
                             returns_double,
@@ -1402,7 +1405,10 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
 
                 let dst = self.def_register(dst.id);
                 match target {
-                    CcCallTarget::Bc { pc } => self.emit(Op::Call { func: pc as u32 }),
+                    CcCallTarget::Bc { pc } => self.emit(Op::Call {
+                        func: pc as u32,
+                        base: 0,
+                    }),
                     CcCallTarget::Native {
                         idx,
                         returns_double,
@@ -1585,7 +1591,7 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
                 | Op::JmpSNe { target, .. } => {
                     *target = old_to_new[*target as usize];
                 }
-                Op::Call { func } | Op::Tail { func } => {
+                Op::Call { func, .. } | Op::Tail { func } => {
                     *func = old_to_new[*func as usize] as u32;
                 }
                 _ => {}

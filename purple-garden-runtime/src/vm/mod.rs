@@ -892,7 +892,7 @@ mod ops {
     fn call_ret_roundtrip() {
         // Callee at pc=4 sets r1 = 7, returns. Caller calls it, then writes r2 = 99.
         let vm = run(vec![
-            Op::Call { func: 4 },
+            Op::Call { func: 4, base: 0 },
             Op::LoadI { dst: 2, value: 99 },
             Op::Jmp { target: 6 }, // skip over callee
             Op::Nop,               // padding so pc=4 is the callee

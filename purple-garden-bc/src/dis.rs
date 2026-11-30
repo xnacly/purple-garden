@@ -321,8 +321,8 @@ impl<'dis, S: std::alloc::Allocator + Clone, A: std::alloc::Allocator + Clone>
                     },
                     self.switch_tables[*table as usize].targets.len()
                 ),
-                Op::Call { func } => format!(
-                    "call {func:04x} <{}>",
+                Op::Call { func, base } => format!(
+                    "call {func:04x} <{}>, base r{base}",
                     funcs_by_pc.get(func).unwrap().name()
                 ),
                 Op::Native { idx, .. } => format!(

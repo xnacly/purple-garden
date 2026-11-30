@@ -294,12 +294,16 @@ impl super::Op {
                         encode_packed!(ru21, cond, check as u32)
                     }
                     crate::op::Op::StoreSlot { slot, src } => encode_packed!(ru21, src, slot),
+                    crate::op::Op::Call { func, base } => {
+                        debug_assert!(func < 1 << 21);
+                        encode_packed!(ru21, base, func)
+                    }
 
                     // t16
                     crate::op::Op::Jmp { target } => encode_packed!(t16, target),
 
                     // u26
-                    crate::op::Op::Tail { func } | crate::op::Op::Call { func } => {
+                    crate::op::Op::Tail { func } => {
                         debug_assert!(func < 1 << 26);
                         encode_packed!(u26, func)
                     }
@@ -452,11 +456,19 @@ mod tests {
         );
         assert_eq!(enc(Op::Jmp { target: u16::MAX }).t16(), u16::MAX);
         assert_eq!(
-            enc(Op::Call {
+            enc(Op::Tail {
                 func: (1 << 26) - 1
             })
             .u26(),
             (1 << 26) - 1
+        );
+        assert_eq!(
+            enc(Op::Call {
+                func: (1 << 21) - 1,
+                base: 31
+            })
+            .ru21(),
+            (31, (1 << 21) - 1)
         );
         assert_eq!(
             enc(Op::JmpF {
@@ -562,7 +574,7 @@ mod tests {
             (Op::LoadG { dst: 1, idx: (1 << 21) - 1 }, Tag::LoadG, 0xFFFF_F840),
             (Op::StoreSlot { slot: 5, src: 30 }, Tag::StoreSlot, 0x0000_2F80),
             (Op::Jmp { target: u16::MAX }, Tag::Jmp, 0x003F_FFC0),
-            (Op::Call { func: (1 << 26) - 1 }, Tag::Call, 0xFFFF_FFC0),
+            (Op::Call { func: (1 << 21) - 1, base: 31 }, Tag::Call, 0xFFFF_FFC0),
             (Op::JmpF { cond: 4, target: u16::MAX }, Tag::JmpF, 0x07FF_F900),
             (Op::JmpSEq { lhs: 1, rhs: 2, target: u16::MAX }, Tag::JmpSEq, 0xFFFF_1040),
             (Op::JmpNeI { lhs: 1, imm: -1, target: 3 }, Tag::JmpNeI, 0x0003_F840),

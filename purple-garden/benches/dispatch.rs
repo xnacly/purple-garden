@@ -243,7 +243,10 @@ pub fn bench_call_dispatch(c: &mut Criterion) {
                 let leaf = OP_CODE_SIZE as u32;
                 let mut bc = Vec::with_capacity(OP_CODE_SIZE + 2);
                 for _ in 0..OP_CODE_SIZE {
-                    bc.push(Op::Call { func: leaf });
+                    bc.push(Op::Call {
+                        func: leaf,
+                        base: 0,
+                    });
                 }
                 bc.push(Op::Ret { src: 0 });
                 bc.push(Op::Halt);

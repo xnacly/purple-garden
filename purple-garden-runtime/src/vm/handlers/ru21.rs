@@ -59,3 +59,34 @@ pub(super) unsafe fn assert<const B: bool>(
         next!(vm, code, pc.wrapping_add(1))
     }
 }
+
+pub(super) unsafe fn call<const B: bool>(
+    vm: V,
+    code: *const Packed,
+    pc: usize,
+    op: Packed,
+) -> usize {
+    unsafe {
+        let vm = &mut *vm;
+        let (_base, func) = op.ru21();
+        if B {
+            vm.backtrace.push(func as usize);
+        }
+
+        let depth = vm.frame_depth;
+        if std::hint::unlikely(depth == vm.frames.len()) {
+            trap!(vm, Anomaly::StackOverflow { pc });
+        }
+
+        // SAFETY: depth < frames.len() checked above
+        *vm.frames.get_unchecked_mut(depth) = CallFrame {
+            return_to: pc,
+            #[cfg(debug_assertions)]
+            spilled_depth: (*vm.spilled).depth(),
+            base: 0,
+        };
+        vm.frame_depth = depth + 1;
+
+        next!(vm, code, func as usize)
+    }
+}

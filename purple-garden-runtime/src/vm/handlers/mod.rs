@@ -64,7 +64,7 @@ impl<const B: bool> Handlers<B> {
             Tag::Switch => rk1u20::switch::<B>,
             Tag::Lookup => rrk1u15::lookup::<B>,
             Tag::Tail => u26::tail::<B>,
-            Tag::Call => u26::call::<B>,
+            Tag::Call => ru21::call::<B>,
             Tag::Sys => u5u16::sys::<B>,
             Tag::Native => u16k1::native::<B>,
             Tag::Push => r::push::<B>,

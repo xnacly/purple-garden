@@ -299,6 +299,8 @@ ops! {
     ///   matching [`Op::Ret`] pops it and resumes.
     Call {
         func: u32,
+        /// The callee's `r0` is the caller's `r{base}`.
+        base: u8,
     },
     /// Invoke syscall. `idx` is the index into [`Vm::syscalls`]. See
     /// [`crate::BuiltinFn`] for the syscall calling convention. It matches
