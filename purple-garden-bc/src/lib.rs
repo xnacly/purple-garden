@@ -129,6 +129,9 @@ pub struct Cc<'cc, S: Allocator + Clone = Global, A: Allocator + Clone = Global>
     /// Per value, the first call taking it as an argument: its row, the argument's index and the
     /// call's window reach, see [`Cc::window_hint`].
     window_args: Vec<Option<(u32, u8, u8)>, S>,
+    /// Per value, the tail call taking it as an argument and its index there, see
+    /// [`Cc::tail_hint`].
+    tail_args: Vec<Option<(ir::ParamsId, u8)>, S>,
     /// Slots past the allocator's the function saves registers to around calls whose window
     /// doesn't fit, see [`Cc::open_window`].
     save_slots: u16,
@@ -214,6 +217,7 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
             arg_hints: Vec::new_in(scratch.clone()),
             live_across: Vec::new_in(scratch.clone()),
             window_args: Vec::new_in(scratch.clone()),
+            tail_args: Vec::new_in(scratch.clone()),
             save_slots: 0,
             scratch_pairs: Vec::new_in(scratch.clone()),
             jit: purple_garden_jit::Jit::new_in(scratch),
@@ -314,6 +318,8 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
 
         self.window_args.clear();
         self.window_args.resize(ids, None);
+        self.tail_args.clear();
+        self.tail_args.resize(ids, None);
         let mut pos = 0;
         for block in fun.blocks.iter().filter(|b| !b.tombstone) {
             pos += 1;
@@ -335,6 +341,11 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
                     }
                 }
                 pos += 1;
+            }
+            if let Some(ir::Terminator::Tail { args, .. }) = block.term {
+                for (i, arg) in fun.params(args).iter().enumerate() {
+                    self.tail_args[arg.0 as usize] = Some((args, i as u8));
+                }
             }
             pos += 1;
         }
@@ -372,7 +383,8 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
                     // a call returns at its window's base, an argument goes to its call's window
                     let hint = reach
                         .map(|reach| window_base(self.live_across[pos as usize], reach))
-                        .or_else(|| self.window_hint(dst));
+                        .or_else(|| self.window_hint(dst))
+                        .or_else(|| self.tail_hint(fun, dst));
                     self.alloc(dst, pos, hint);
                 }
                 pos += 1;
@@ -424,6 +436,26 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
             .live_after(call)
             .fold(0, |mask, reg| mask | 1 << reg.num());
         Some(window_base(live, reach) + i)
+    }
+
+    /// The register of `id` in the window of its tail call, anchored on an argument already out of
+    /// place, so [`Op::TailWin`] copies the args down instead of a shuffle moving them.
+    fn tail_hint<F: Allocator>(&self, fun: &Func<'cc, F>, id: Id) -> Option<u8> {
+        let (args, i) = self.tail_args[id.0 as usize]?;
+        let args = fun.params(args);
+        if args.len() > TAIL_WINDOW_ARGS || args.iter().filter(|&&arg| arg == id).count() > 1 {
+            return None;
+        }
+        let placed = || {
+            (0..)
+                .zip(args)
+                .filter(|&(_, &arg)| arg != id)
+                .filter_map(|(j, &arg)| Some((j, self.regalloc.reg(arg)?.num())))
+        };
+        let base = placed().find_map(|(j, reg)| reg.checked_sub(j).filter(|&base| base != 0))?;
+        (usize::from(base) + args.len() <= usize::from(TMP)
+            && placed().all(|(j, reg)| reg == base + j))
+        .then_some(base + i)
     }
 
     /// Allocate `id` at `at`, preferring `hint` over its arg hint.
