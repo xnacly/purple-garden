@@ -124,6 +124,8 @@ pub struct Cc<'cc, S: Allocator + Clone = Global, A: Allocator + Clone = Global>
     /// Liveness and placement hints of the function being compiled, read by [`Cc::prealloc`].
     live_set: Vec<(u32, u32), S>,
     arg_hints: Vec<Option<u8>, S>,
+    /// Per block param, the slot of the value a forward edge passes it.
+    slot_hints: Vec<Option<u16>, S>,
     /// Per row, the registers holding values still needed after it. Only filled for calls.
     live_across: Vec<u64, S>,
     /// Per value, the first call taking it as an argument: its row, the argument's index and the
@@ -215,6 +217,7 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
             pos: 0,
             live_set: Vec::new_in(scratch.clone()),
             arg_hints: Vec::new_in(scratch.clone()),
+            slot_hints: Vec::new_in(scratch.clone()),
             live_across: Vec::new_in(scratch.clone()),
             window_args: Vec::new_in(scratch.clone()),
             tail_args: Vec::new_in(scratch.clone()),
@@ -306,6 +309,8 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
         purple_garden_shared::trace!("[bc] prealloc {}", fun.name);
         self.regalloc.reset(ids, &POOL, &[]);
         self.arg_hints.resize(ids, None);
+        self.slot_hints.clear();
+        self.slot_hints.resize(ids, None);
         self.live_across.clear();
         self.live_across.resize(
             fun.blocks
@@ -367,6 +372,12 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
                         continue;
                     }
                 }
+                // an unhinted param would take the register a later one is hinted to
+                if self.arg_hints[param.0 as usize].is_some() || idx == 0 {
+                    self.alloc(param, pos, None);
+                }
+            }
+            for &param in fun.params(block.params) {
                 self.alloc(param, pos, None);
             }
             pos += 1;
@@ -396,8 +407,12 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
                 }
                 let dst = fun.params(fun.blocks[target.0 as usize].params);
                 for (&src, &dst) in fun.params(params).iter().zip(dst) {
-                    if let Some(reg) = self.regalloc.reg(src) {
-                        self.arg_hints[dst.0 as usize] = Some(reg.num());
+                    match self.regalloc.location(src) {
+                        Some(Location::Reg(reg)) => {
+                            self.arg_hints[dst.0 as usize] = Some(reg.num())
+                        }
+                        Some(Location::Stack(slot)) => self.slot_hints[dst.0 as usize] = Some(slot),
+                        None => {}
                     }
                 }
             };
@@ -462,12 +477,14 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
     fn alloc(&mut self, id: Id, at: u32, hint: Option<u8>) -> Location {
         let (start, end) = self.live_set[id.0 as usize];
         assert!(start != u32::MAX, "%v{} has no live interval", id.0);
-        match hint.or(self.arg_hints[id.0 as usize]) {
-            Some(hint) => self
-                .regalloc
-                .alloc_with_hint(id, Class::Gpr, at, end, Reg::Gpr(hint)),
-            None => self.regalloc.alloc(id, Class::Gpr, at, end),
-        }
+        self.regalloc.alloc_hinted(
+            id,
+            Class::Gpr,
+            at,
+            end,
+            hint.or(self.arg_hints[id.0 as usize]).map(Reg::Gpr),
+            self.slot_hints[id.0 as usize],
+        )
     }
 
     /// Compile a list of ir functions to bytecode instructions

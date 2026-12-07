@@ -256,6 +256,8 @@ pub struct Scratch<S: Allocator> {
     saves: Vec<(Preg, Location), S>,
     /// Register hint per value, a block param gets its edge arg's register.
     hints: Vec<Option<Preg>, S>,
+    /// Slot hint per block param, its edge arg's slot.
+    slot_hints: Vec<Option<u16>, S>,
     /// Class per value, a block param gets its edge arg's.
     classes: Vec<Class, S>,
     /// The `(reg, copy)` pairs [`Lowering::prealloc`] planned, per row from `copies_at[row]` to
@@ -286,6 +288,7 @@ impl<S: Allocator + Clone> Scratch<S> {
             move_pairs: Vec::new_in(scratch.clone()),
             saves: Vec::new_in(scratch.clone()),
             hints: Vec::new_in(scratch.clone()),
+            slot_hints: Vec::new_in(scratch.clone()),
             classes: Vec::new_in(scratch.clone()),
             copies: Vec::new_in(scratch.clone()),
             copies_at: Vec::new_in(scratch.clone()),
@@ -423,6 +426,7 @@ struct Lowering<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> {
     /// Reusable `(reg, copy)` buffer of [`Lowering::save_clobbered`].
     saves: &'a mut Vec<(Preg, Location), S>,
     hints: &'a mut Vec<Option<Preg>, S>,
+    slot_hints: &'a mut Vec<Option<u16>, S>,
     classes: &'a mut Vec<Class, S>,
     /// [`GPR_TEMPS`] and [`XMM_TEMPS`] the current instruction took.
     temps: [usize; 2],
@@ -452,6 +456,7 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
             move_pairs,
             saves,
             hints,
+            slot_hints,
             classes,
             copies,
             copies_at,
@@ -488,6 +493,7 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
             move_pairs,
             saves,
             hints,
+            slot_hints,
             classes,
             copies,
             copies_at,
@@ -655,6 +661,8 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
         self.ra.reset(self.liveness.len(), gprs, fprs);
         self.hints.clear();
         self.hints.resize(self.liveness.len(), None);
+        self.slot_hints.clear();
+        self.slot_hints.resize(self.liveness.len(), None);
         self.classes.clear();
         self.classes.resize(self.liveness.len(), Class::Gpr);
         self.copies.clear();
@@ -690,6 +698,12 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
                 continue;
             }
             self.copies_at.push(self.copies.len() as u32);
+            // an unhinted param would take the register a later one is hinted to
+            for &param in func.params(block.params) {
+                if self.hints[param.0 as usize].is_some() {
+                    self.alloc(param, self.classes[param.0 as usize], pos);
+                }
+            }
             for &param in func.params(block.params) {
                 self.alloc(param, self.classes[param.0 as usize], pos);
             }
@@ -710,8 +724,10 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
                 let dst = func.params(func.blocks[target.0 as usize].params);
                 for (&src, &dst) in func.params(params).iter().zip(dst) {
                     self.classes[dst.0 as usize] = self.classes[src.0 as usize];
-                    if let Some(reg) = self.ra.reg(src) {
-                        self.hints[dst.0 as usize] = Some(reg);
+                    match self.ra.location(src) {
+                        Some(Location::Reg(reg)) => self.hints[dst.0 as usize] = Some(reg),
+                        Some(Location::Stack(slot)) => self.slot_hints[dst.0 as usize] = Some(slot),
+                        None => {}
                     }
                 }
             };
@@ -892,10 +908,14 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
     fn alloc(&mut self, id: ir::Id, class: Class, at: u32) {
         let last_use = self.liveness[id.0 as usize].1;
         self.classes[id.0 as usize] = class;
-        match self.hints[id.0 as usize] {
-            Some(hint) => self.ra.alloc_with_hint(id, class, at, last_use, hint),
-            None => self.ra.alloc(id, class, at, last_use),
-        };
+        self.ra.alloc_hinted(
+            id,
+            class,
+            at,
+            last_use,
+            self.hints[id.0 as usize],
+            self.slot_hints[id.0 as usize],
+        );
     }
 
     fn give_back_copies(&mut self, start: usize) {

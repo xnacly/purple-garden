@@ -158,29 +158,21 @@ impl<S: Allocator + Clone> Xralloc2<S> {
         at: u32,
         last_use: u32,
     ) -> Location {
-        self.alloc_inner(id.into(), class, at, last_use, None)
+        self.alloc_hinted(id, class, at, last_use, None, None)
     }
 
-    /// [`Xralloc2::alloc`], but prioritising `hint` if it is free at `at`.
-    pub fn alloc_with_hint(
+    /// [`Xralloc2::alloc`], prioritising `hint` if it is free at `at`, and `slot_hint` if no
+    /// register is.
+    pub fn alloc_hinted(
         &mut self,
         id: impl Into<usize>,
         class: Class,
         at: u32,
         last_use: u32,
-        hint: Reg,
-    ) -> Location {
-        self.alloc_inner(id.into(), class, at, last_use, Some(hint))
-    }
-
-    fn alloc_inner(
-        &mut self,
-        id: usize,
-        class: Class,
-        at: u32,
-        last_use: u32,
         hint: Option<Reg>,
+        slot_hint: Option<u16>,
     ) -> Location {
+        let id = id.into();
         // A value keeps its location for its whole live interval, so if its marked as used and
         // requested again, its the same location
         if let Some(location) = self.location(id) {
@@ -207,7 +199,11 @@ impl<S: Allocator + Clone> Xralloc2<S> {
                 self.mark_used(reg);
                 Location::Reg(reg)
             }
-            None => Location::Stack(self.take_slot()),
+            None => Location::Stack(
+                slot_hint
+                    .and_then(|slot| self.try_take_slot(slot))
+                    .unwrap_or_else(|| self.take_slot()),
+            ),
         };
         crate::trace!(
             "[xralloc2] %v{id} [{at}, {last_use}] -> {location}{}",
@@ -283,6 +279,11 @@ impl<S: Allocator + Clone> Xralloc2<S> {
             self.slots += 1;
             self.slots - 1
         })
+    }
+
+    fn try_take_slot(&mut self, slot: u16) -> Option<u16> {
+        let at = self.free_slots.iter().position(|&free| free == slot)?;
+        Some(self.free_slots.remove(at))
     }
 
     pub fn give_back_slot(&mut self, slot: u16) {
