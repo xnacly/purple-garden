@@ -319,15 +319,15 @@ ops! {
     /// - Args are passed in `r{base}..r{base + argcount}`, set up by the parallel-move resolver
     ///   in `bc::Cc::emit_arg_shuffle` before the [`Op::Call`] op.
     /// - The result is returned in the callee's `r0`, the caller's `r{base}`.
-    /// - The dispatcher pushes a [`CallFrame`] holding the return pc, `base` and the spill
-    ///   stack's depth, then reserves the callee's slots from its [`Op::Meta`]. The matching
-    ///   [`Op::Ret`] drops them and resumes.
+    /// - The dispatcher pushes a [`CallFrame`](crate::vm::CallFrame) holding the return pc,
+    ///   `base` and the caller's floor, then reserves the callee's slots from its [`Op::Meta`]
+    ///   below it. The matching [`Op::Ret`] drops them and resumes.
     Call {
         func: u32,
         /// The callee's `r0` is the caller's `r{base}`.
         base: u8,
     },
-    /// Invoke syscall. `idx` is the index into [`Vm::syscalls`]. See
+    /// Invoke syscall. `idx` is the index into [`Vm::syscalls`](crate::vm::Vm::syscalls). See
     /// [`crate::BuiltinFn`] for the syscall calling convention. It matches
     /// [`Op::Call`]: args in `r{base}..r{base + argc}`, result written to `r{base}`; it may
     /// write `r{base}..r{base + max(argc, 1)}`.
@@ -337,7 +337,7 @@ ops! {
         /// The builtin's `r0` is `r{base}`.
         base: u8,
     },
-    /// Enter the native function at [`Vm::syscalls`] index `idx` through
+    /// Enter the native function at [`Vm::syscalls`](crate::vm::Vm::syscalls) index `idx` through
     /// [`crate::enter_native`], or [`crate::enter_native_double`] if it returns a Double. A trap
     /// inside it leaves through [`crate::jit_abort`] back to here.
     Native {
@@ -346,13 +346,13 @@ ops! {
         /// The native function's `r0` is `r{base}`.
         base: u8,
     },
-    /// Overwrite the value `slot` below the top of [`Vm::spilled`] with `src`. The top is the end
-    /// of the current function's slots, see [`Op::Meta`].
+    /// Overwrite slot `slot` of the current function with `src`, the value `slot` above
+    /// [`Vm::floor`](crate::vm::Vm::floor). Its slots are reserved from its [`Op::Meta`].
     StoreSlot {
         slot: u16,
         src: u8,
     },
-    /// Read the value `slot` below the top of [`Vm::spilled`] into `dst`, see [`Op::StoreSlot`].
+    /// Read slot `slot` of the current function into `dst`, see [`Op::StoreSlot`].
     LoadSlot {
         dst: u8,
         slot: u16,
@@ -414,7 +414,7 @@ ops! {
     Halt,
     Nop,
     /// Never executed: the word in front of every bytecode function. [`Op::Call`],
-    /// [`Op::Tail`] and [`Vm::run`] read it at `func - 1` to reserve the function's `slots`,
+    /// [`Op::Tail`] and [`Vm::run_in`](crate::vm::Vm::run_in) read it at `func - 1` to reserve the function's `slots`,
     /// [`Op::Tail`] also for how many args, `argc`, to move. The bits past `argc` are reserved.
     Meta {
         slots: u8,

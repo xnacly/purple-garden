@@ -305,7 +305,7 @@ impl<'vm> Vm<'vm> {
         self.pending_trap.take()
     }
 
-    /// access register [idx] of the current window
+    /// access register `idx` of the current window
     ///
     /// # Safety
     ///
@@ -317,7 +317,7 @@ impl<'vm> Vm<'vm> {
         unsafe { &*self.window().add(idx) }
     }
 
-    /// access register [idx] of the current window mutably
+    /// access register `idx` of the current window mutably
     ///
     /// # Safety
     ///
