@@ -65,15 +65,6 @@ ops! {
         lhs: u8,
         rhs: u8,
     },
-    /// `r[dst] = r[lhs] - imm`. Lowered from IR `BinImm`, but only when
-    /// the constant sat on the `ISub`'s rhs side
-    /// (subtraction isn't commutative and we don't currently emit an
-    /// `imm - r[x]` form).
-    ISubI {
-        dst: u8,
-        lhs: u8,
-        imm: i16,
-    },
     IMul {
         dst: u8,
         lhs: u8,
@@ -128,11 +119,6 @@ ops! {
         lhs: u8,
         rhs: u8,
     },
-    IGt {
-        dst: u8,
-        lhs: u8,
-        rhs: u8,
-    },
     IEq {
         dst: u8,
         lhs: u8,
@@ -182,18 +168,8 @@ ops! {
         lhs: u8,
         rhs: u8,
     },
-    DGt {
-        dst: u8,
-        lhs: u8,
-        rhs: u8,
-    },
     /// Int `<=` is `!(>)`, a NaN makes that wrong for doubles.
     DLe {
-        dst: u8,
-        lhs: u8,
-        rhs: u8,
-    },
-    DGe {
         dst: u8,
         lhs: u8,
         rhs: u8,
@@ -222,12 +198,6 @@ ops! {
     Jmp {
         target: u16,
     },
-    /// Conditional jump: branch to `target` when `cond` is *truthy*.
-    /// Falls through when `cond` is zero.
-    JmpT {
-        cond: u8,
-        target: u16,
-    },
     /// Conditional jump: branch to `target` when `cond` is *falsy*.
     /// Falls through when `cond` is truthy. Lets a two-armed branch
     /// fuse its `JmpT yes; Jmp no` pair into a single op when `yes` is
@@ -236,22 +206,10 @@ ops! {
         cond: u8,
         target: u16,
     },
-    /// Conditional jump: branch when `r[lhs] == imm`.
-    JmpEqI {
-        lhs: u8,
-        imm: i8,
-        target: u16,
-    },
     /// Conditional jump: branch when `r[lhs] != imm`.
     JmpNeI {
         lhs: u8,
         imm: i8,
-        target: u16,
-    },
-    /// Conditional jump: branch when `r[lhs] == r[rhs]` by string content.
-    JmpSEq {
-        lhs: u8,
-        rhs: u8,
         target: u16,
     },
     /// Conditional jump: branch when `r[lhs] != r[rhs]` by string content. Strings are

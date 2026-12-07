@@ -63,16 +63,16 @@ mod tests {
     }
 
     #[test]
-    fn jmp_next_leaves_conditional_jmpt() {
-        // JmpT{cond, target: pos+1} is also semantically redundant (both
+    fn jmp_next_leaves_conditional_jmpf() {
+        // JmpF{cond, target: pos+1} is also semantically redundant (both
         // taken/fallthrough paths land at pos+1), but jmp_next only
         // matches unconditional Jmp. If extended later, flip this test
         // to assert Nop.
-        let mut bc = vec![Op::JmpT { cond: 1, target: 1 }, Op::Ret { src: 0 }];
+        let mut bc = vec![Op::JmpF { cond: 1, target: 1 }, Op::Ret { src: 0 }];
         jmp_next(0, &mut bc);
         assert_eq!(
             bc,
-            vec![Op::JmpT { cond: 1, target: 1 }, Op::Ret { src: 0 }]
+            vec![Op::JmpF { cond: 1, target: 1 }, Op::Ret { src: 0 }]
         );
     }
 

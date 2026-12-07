@@ -148,7 +148,7 @@ const TMP: u8 = SCRATCH - 1;
 
 /// Bits of [`Op::LoadI`]'s value in the packed encoding.
 const LOAD_I_BITS: u32 = 21;
-/// Bits of [`Op::JmpEqI`]'s and [`Op::JmpNeI`]'s immediate in the packed encoding.
+/// Bits of [`Op::JmpNeI`]'s immediate in the packed encoding.
 const JMP_IMM_BITS: u32 = 5;
 /// Bits of [`Op::LoadG`]'s index in the packed encoding.
 const LOAD_G_BITS: u32 = 21;
@@ -643,27 +643,13 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
 
         for i in pc..self.buf.len() {
             self.buf[i] = match self.buf[i] {
-                Op::JmpT { cond, target } => Op::JmpT {
-                    cond,
-                    target: self.labels[target as usize],
-                },
                 Op::JmpF { cond, target } => Op::JmpF {
                     cond,
-                    target: self.labels[target as usize],
-                },
-                Op::JmpEqI { lhs, imm, target } => Op::JmpEqI {
-                    lhs,
-                    imm,
                     target: self.labels[target as usize],
                 },
                 Op::JmpNeI { lhs, imm, target } => Op::JmpNeI {
                     lhs,
                     imm,
-                    target: self.labels[target as usize],
-                },
-                Op::JmpSEq { lhs, rhs, target } => Op::JmpSEq {
-                    lhs,
-                    rhs,
                     target: self.labels[target as usize],
                 },
                 Op::JmpSNe { lhs, rhs, target } => Op::JmpSNe {
@@ -1405,7 +1391,11 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
                 let lhs = self.ensure_register(*lhs);
                 let rhs = self.ensure_register(*rhs);
                 self.emit(match op {
-                    ir::BinOp::ILe => Op::IGt { dst, lhs, rhs },
+                    ir::BinOp::ILe => Op::ILt {
+                        dst,
+                        lhs: rhs,
+                        rhs: lhs,
+                    },
                     _ => Op::ILt { dst, lhs, rhs },
                 });
                 self.emit(Op::IEqI {
@@ -1421,9 +1411,12 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
                 let lhs = self.ensure_register(*lhs);
                 let rhs = self.ensure_register(*rhs);
                 // bools are the words 0 and 1, so comparing them as ints is the same
-                let op = match op {
-                    ir::BinOp::BEq => &ir::BinOp::IEq,
-                    op => op,
+                let (op, lhs, rhs) = match op {
+                    ir::BinOp::BEq => (&ir::BinOp::IEq, lhs, rhs),
+                    ir::BinOp::IGt => (&ir::BinOp::ILt, rhs, lhs),
+                    ir::BinOp::DGt => (&ir::BinOp::DLt, rhs, lhs),
+                    ir::BinOp::DGe => (&ir::BinOp::DLe, rhs, lhs),
+                    op => (op, lhs, rhs),
                 };
 
                 macro_rules! emit_bins {
@@ -1444,8 +1437,8 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
                 }
 
                 self.emit(emit_bins! {
-                    IAdd, ISub, IMul, IDiv, IMod, IAnd, ILt, IGt, IEq,
-                    DAdd, DSub, DMul, DDiv, DLt, DGt, DLe, DGe,
+                    IAdd, ISub, IMul, IDiv, IMod, IAnd, ILt, IEq,
+                    DAdd, DSub, DMul, DDiv, DLt, DLe,
                     SEq
                 });
             }
@@ -1454,7 +1447,10 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
             } => {
                 let dst = self.def_register(dst.id);
                 let lhs = self.ensure_register(*lhs);
-                let imm = *imm;
+                let (op, imm) = match op {
+                    ir::BinOp::ISub => (&ir::BinOp::IAdd, -i64::from(*imm)),
+                    op => (op, i64::from(*imm)),
+                };
                 // too wide for the immediate, the register form takes it from a temp
                 let wide = i16::try_from(imm).is_err().then(|| {
                     let rhs = self.next_tmp();
@@ -1474,16 +1470,26 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
                     };
                 }
 
-                self.emit(emit_bin_imms! {
-                    IAdd => IAddI,
-                    ISub => ISubI,
-                    IMul => IMulI,
-                    IDiv => IDivI,
-                    IMod => IModI,
-                    IAnd => IAndI,
-                    IEq  => IEqI,
-                    IGt  => IGtI,
-                    ILt  => ILtI,
+                self.emit(match (op, wide) {
+                    (ir::BinOp::IGt, None) => Op::IGtI {
+                        dst,
+                        lhs,
+                        imm: imm as i16,
+                    },
+                    (ir::BinOp::IGt, Some(rhs)) => Op::ILt {
+                        dst,
+                        lhs: rhs,
+                        rhs: lhs,
+                    },
+                    _ => emit_bin_imms! {
+                        IAdd => IAddI,
+                        IMul => IMulI,
+                        IDiv => IDivI,
+                        IMod => IModI,
+                        IAnd => IAndI,
+                        IEq  => IEqI,
+                        ILt  => ILtI,
+                    },
                 });
             }
         }
@@ -1526,11 +1532,8 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
             let mut op = bc[r];
             match &mut op {
                 Op::Jmp { target }
-                | Op::JmpT { target, .. }
                 | Op::JmpF { target, .. }
-                | Op::JmpEqI { target, .. }
                 | Op::JmpNeI { target, .. }
-                | Op::JmpSEq { target, .. }
                 | Op::JmpSNe { target, .. }
                 | Op::JmpILt { target, .. }
                 | Op::JmpIGe { target, .. }
@@ -2147,10 +2150,7 @@ mod tests {
         let ops = compile_one(branch_cmp_imm_fun(1));
 
         assert!(
-            has_op(&ops, |op| matches!(
-                op,
-                Op::JmpEqI { lhs: 0, imm: 1, .. } | Op::JmpNeI { lhs: 0, imm: 1, .. }
-            )),
+            has_op(&ops, |op| matches!(op, Op::JmpNeI { lhs: 0, imm: 1, .. })),
             "expected BranchCmpImm IEq to lower to an immediate compare jump: {:?}",
             ops
         );

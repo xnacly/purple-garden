@@ -15,21 +15,6 @@ pub(super) unsafe fn i_add_i<const B: bool>(
     }
 }
 
-pub(super) unsafe fn i_sub_i<const B: bool>(
-    vm: V,
-    code: *const Packed,
-    pc: usize,
-    op: Packed,
-    regs: R,
-) -> usize {
-    unsafe {
-        let (dst, lhs, imm) = op.rri16();
-        let l = r!(regs, lhs).as_int();
-        r_mut!(regs, dst) = Value::from(l - imm as i64);
-        next!(vm, regs, code, pc.wrapping_add(1))
-    }
-}
-
 pub(super) unsafe fn i_mul_i<const B: bool>(
     vm: V,
     code: *const Packed,

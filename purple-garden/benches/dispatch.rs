@@ -89,22 +89,12 @@ pub fn bench_random_dispatch(c: &mut Criterion) {
             lhs: 0,
             rhs: 1,
         },
-        Op::IGt {
-            dst: 2,
-            lhs: 0,
-            rhs: 1,
-        },
         Op::IEq {
             dst: 2,
             lhs: 0,
             rhs: 1,
         },
         Op::IAddI {
-            dst: 2,
-            lhs: 0,
-            imm: 1,
-        },
-        Op::ISubI {
             dst: 2,
             lhs: 0,
             imm: 1,
@@ -169,17 +159,7 @@ pub fn bench_random_dispatch(c: &mut Criterion) {
             lhs: 5,
             rhs: 6,
         },
-        Op::DGt {
-            dst: 2,
-            lhs: 5,
-            rhs: 6,
-        },
         Op::DLe {
-            dst: 2,
-            lhs: 5,
-            rhs: 6,
-        },
-        Op::DGe {
             dst: 2,
             lhs: 5,
             rhs: 6,

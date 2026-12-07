@@ -255,21 +255,17 @@ impl super::Op {
                     | crate::op::Op::IMod { dst, lhs, rhs }
                     | crate::op::Op::IAnd { dst, lhs, rhs }
                     | crate::op::Op::ILt { dst, lhs, rhs }
-                    | crate::op::Op::IGt { dst, lhs, rhs }
                     | crate::op::Op::IEq { dst, lhs, rhs }
                     | crate::op::Op::DAdd { dst, lhs, rhs }
                     | crate::op::Op::DSub { dst, lhs, rhs }
                     | crate::op::Op::DMul { dst, lhs, rhs }
                     | crate::op::Op::DDiv { dst, lhs, rhs }
                     | crate::op::Op::DLt { dst, lhs, rhs }
-                    | crate::op::Op::DGt { dst, lhs, rhs }
                     | crate::op::Op::DLe { dst, lhs, rhs }
-                    | crate::op::Op::DGe { dst, lhs, rhs }
                     | crate::op::Op::SEq { dst, lhs, rhs } => encode_packed!(rrr, dst, lhs, rhs),
 
                     // rri16
                     crate::op::Op::IAddI { dst, lhs, imm }
-                    | crate::op::Op::ISubI { dst, lhs, imm }
                     | crate::op::Op::IMulI { dst, lhs, imm }
                     | crate::op::Op::IDivI { dst, lhs, imm }
                     | crate::op::Op::IModI { dst, lhs, imm }
@@ -317,13 +313,10 @@ impl super::Op {
                     }
 
                     // rt16
-                    crate::op::Op::JmpT { cond, target } | crate::op::Op::JmpF { cond, target } => {
-                        encode_packed!(rt16, cond, target)
-                    }
+                    crate::op::Op::JmpF { cond, target } => encode_packed!(rt16, cond, target),
 
                     // rrt16
-                    crate::op::Op::JmpSEq { lhs, rhs, target }
-                    | crate::op::Op::JmpSNe { lhs, rhs, target }
+                    crate::op::Op::JmpSNe { lhs, rhs, target }
                     | crate::op::Op::JmpILt { lhs, rhs, target }
                     | crate::op::Op::JmpIGe { lhs, rhs, target }
                     | crate::op::Op::JmpDNLt { lhs, rhs, target }
@@ -332,8 +325,7 @@ impl super::Op {
                     }
 
                     // ri5t16
-                    crate::op::Op::JmpEqI { lhs, imm, target }
-                    | crate::op::Op::JmpNeI { lhs, imm, target } => {
+                    crate::op::Op::JmpNeI { lhs, imm, target } => {
                         debug_assert!((-16..16).contains(&imm));
                         encode_packed!(ri5t16, lhs, imm, target)
                     }
@@ -508,7 +500,7 @@ mod tests {
             (4, u16::MAX)
         );
         assert_eq!(
-            enc(Op::JmpSEq {
+            enc(Op::JmpSNe {
                 lhs: 1,
                 rhs: 2,
                 target: u16::MAX
@@ -524,15 +516,6 @@ mod tests {
             })
             .ri5t16(),
             (1, -16, 3)
-        );
-        assert_eq!(
-            enc(Op::JmpEqI {
-                lhs: 1,
-                imm: 15,
-                target: 3
-            })
-            .ri5t16(),
-            (1, 15, 3)
         );
         assert_eq!(
             enc(Op::Load {
@@ -607,7 +590,7 @@ mod tests {
             (Op::Jmp { target: u16::MAX }, Tag::Jmp, 0x003F_FFC0),
             (Op::Call { func: (1 << 21) - 1, base: 31 }, Tag::Call, 0xFFFF_FFC0),
             (Op::JmpF { cond: 4, target: u16::MAX }, Tag::JmpF, 0x07FF_F900),
-            (Op::JmpSEq { lhs: 1, rhs: 2, target: u16::MAX }, Tag::JmpSEq, 0xFFFF_1040),
+            (Op::JmpSNe { lhs: 1, rhs: 2, target: u16::MAX }, Tag::JmpSNe, 0xFFFF_1040),
             (Op::JmpNeI { lhs: 1, imm: -1, target: 3 }, Tag::JmpNeI, 0x0003_F840),
             (Op::Store { base: 2, offset: u16::MAX, src: 1 }, Tag::Store, 0xFFFF_1040),
             (Op::Switch { kind: SwitchKind::Int, subject: 3, table: u16::MAX }, Tag::Switch, 0x0FFF_F8C0),

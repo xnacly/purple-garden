@@ -164,11 +164,8 @@ impl<'dis, S: std::alloc::Allocator + Clone, A: std::alloc::Allocator + Clone>
         for instr in self.bc {
             let targets = match instr {
                 Op::Jmp { target }
-                | Op::JmpT { target, .. }
                 | Op::JmpF { target, .. }
-                | Op::JmpEqI { target, .. }
                 | Op::JmpNeI { target, .. }
-                | Op::JmpSEq { target, .. }
                 | Op::JmpSNe { target, .. }
                 | Op::JmpILt { target, .. }
                 | Op::JmpIGe { target, .. }
@@ -239,7 +236,6 @@ impl<'dis, S: std::alloc::Allocator + Clone, A: std::alloc::Allocator + Clone>
                 Op::IAdd { dst, lhs, rhs } => format!("iadd r{dst}, r{lhs}, r{rhs}"),
                 Op::IAddI { dst, lhs, imm } => format!("iadd_imm r{dst}, r{lhs}, #{imm}"),
                 Op::ISub { dst, lhs, rhs } => format!("isub r{dst}, r{lhs}, r{rhs}"),
-                Op::ISubI { dst, lhs, imm } => format!("isub_imm r{dst}, r{lhs}, #{imm}"),
                 Op::IMul { dst, lhs, rhs } => format!("imul r{dst}, r{lhs}, r{rhs}"),
                 Op::IMulI { dst, lhs, imm } => format!("imul_imm r{dst}, r{lhs}, #{imm}"),
                 Op::IDiv { dst, lhs, rhs } => format!("idiv r{dst}, r{lhs}, r{rhs}"),
@@ -252,7 +248,6 @@ impl<'dis, S: std::alloc::Allocator + Clone, A: std::alloc::Allocator + Clone>
                 Op::IEqI { dst, lhs, imm } => format!("ieq_imm r{dst}, r{lhs}, #{imm}"),
                 Op::ILt { dst, lhs, rhs } => format!("ilt r{dst}, r{lhs}, r{rhs}"),
                 Op::ILtI { dst, lhs, imm } => format!("ilt_imm r{dst}, r{lhs}, #{imm}"),
-                Op::IGt { dst, lhs, rhs } => format!("igt r{dst}, r{lhs}, r{rhs}"),
                 Op::IGtI { dst, lhs, imm } => format!("igt_imm r{dst}, r{lhs}, #{imm}"),
                 Op::DAdd { dst, lhs, rhs } => format!("dadd r{dst}, r{lhs}, r{rhs}"),
                 Op::DSub { dst, lhs, rhs } => format!("dsub r{dst}, r{lhs}, r{rhs}"),
@@ -260,8 +255,6 @@ impl<'dis, S: std::alloc::Allocator + Clone, A: std::alloc::Allocator + Clone>
                 Op::DDiv { dst, lhs, rhs } => format!("ddiv r{dst}, r{lhs}, r{rhs}"),
                 Op::DLt { dst, lhs, rhs } => format!("dlt r{dst}, r{lhs}, r{rhs}"),
                 Op::DLe { dst, lhs, rhs } => format!("dle r{dst}, r{lhs}, r{rhs}"),
-                Op::DGe { dst, lhs, rhs } => format!("dge r{dst}, r{lhs}, r{rhs}"),
-                Op::DGt { dst, lhs, rhs } => format!("dgt r{dst}, r{lhs}, r{rhs}"),
                 Op::SEq { dst, lhs, rhs } => format!("seq r{dst}, r{lhs}, r{rhs}"),
                 Op::Mov { dst, src } => format!("mov r{dst}, r{src}"),
                 Op::LoadI { dst, value } => format!("load_imm r{dst}, #{value}"),
@@ -279,25 +272,13 @@ impl<'dis, S: std::alloc::Allocator + Clone, A: std::alloc::Allocator + Clone>
                     "tail_win {func:04x} <{}>, base r{base}",
                     funcs_by_pc.get(func).unwrap().name()
                 ),
-                Op::JmpT { cond, target } => format!(
-                    "jmpt r{cond}, {target:04x} <{}>",
-                    target_label(*target, cur_func)
-                ),
                 Op::Assert { cond, check } => format!("assert r{cond}, {check:?}"),
                 Op::JmpF { cond, target } => format!(
                     "jmpf r{cond}, {target:04x} <{}>",
                     target_label(*target, cur_func)
                 ),
-                Op::JmpEqI { lhs, imm, target } => format!(
-                    "jmpeq_imm r{lhs}, #{imm}, {target:04x} <{}>",
-                    target_label(*target, cur_func)
-                ),
                 Op::JmpNeI { lhs, imm, target } => format!(
                     "jmpne_imm r{lhs}, #{imm}, {target:04x} <{}>",
-                    target_label(*target, cur_func)
-                ),
-                Op::JmpSEq { lhs, rhs, target } => format!(
-                    "jmpseq r{lhs}, r{rhs}, {target:04x} <{}>",
                     target_label(*target, cur_func)
                 ),
                 Op::JmpSNe { lhs, rhs, target } => format!(

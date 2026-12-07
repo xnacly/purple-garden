@@ -114,22 +114,6 @@ pub(super) unsafe fn i_eq<const B: bool>(
     }
 }
 
-pub(super) unsafe fn i_gt<const B: bool>(
-    vm: V,
-    code: *const Packed,
-    pc: usize,
-    op: Packed,
-    regs: R,
-) -> usize {
-    unsafe {
-        let (dst, lhs, rhs) = op.rrr();
-        let l = r!(regs, lhs).as_int();
-        let r = r!(regs, rhs).as_int();
-        r_mut!(regs, dst) = Value::from(l > r);
-        next!(vm, regs, code, pc.wrapping_add(1))
-    }
-}
-
 pub(super) unsafe fn i_lt<const B: bool>(
     vm: V,
     code: *const Packed,
@@ -210,22 +194,6 @@ pub(super) unsafe fn d_div<const B: bool>(
     }
 }
 
-pub(super) unsafe fn d_gt<const B: bool>(
-    vm: V,
-    code: *const Packed,
-    pc: usize,
-    op: Packed,
-    regs: R,
-) -> usize {
-    unsafe {
-        let (dst, lhs, rhs) = op.rrr();
-        let l = r!(regs, lhs).as_f64();
-        let r = r!(regs, rhs).as_f64();
-        r_mut!(regs, dst) = Value::from(l > r);
-        next!(vm, regs, code, pc.wrapping_add(1))
-    }
-}
-
 pub(super) unsafe fn d_lt<const B: bool>(
     vm: V,
     code: *const Packed,
@@ -254,22 +222,6 @@ pub(super) unsafe fn d_le<const B: bool>(
         let l = r!(regs, lhs).as_f64();
         let r = r!(regs, rhs).as_f64();
         r_mut!(regs, dst) = Value::from(l <= r);
-        next!(vm, regs, code, pc.wrapping_add(1))
-    }
-}
-
-pub(super) unsafe fn d_ge<const B: bool>(
-    vm: V,
-    code: *const Packed,
-    pc: usize,
-    op: Packed,
-    regs: R,
-) -> usize {
-    unsafe {
-        let (dst, lhs, rhs) = op.rrr();
-        let l = r!(regs, lhs).as_f64();
-        let r = r!(regs, rhs).as_f64();
-        r_mut!(regs, dst) = Value::from(l >= r);
         next!(vm, regs, code, pc.wrapping_add(1))
     }
 }

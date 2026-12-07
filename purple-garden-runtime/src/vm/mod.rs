@@ -670,15 +670,9 @@ mod ops {
                 lhs: 0,
                 rhs: 1,
             },
-            Op::IGt {
-                dst: 4,
-                lhs: 0,
-                rhs: 1,
-            },
         ]);
         assert!(!vm.r[2].as_bool());
         assert!(vm.r[3].as_bool());
-        assert!(!vm.r[4].as_bool());
     }
 
     #[test]
@@ -834,30 +828,6 @@ mod ops {
         ]);
         assert_eq!(vm.r[0].as_int(), 1);
         assert_eq!(vm.r[1].as_int(), 2);
-    }
-
-    #[test]
-    fn jmpt_jumps_when_cond_is_true() {
-        let vm = run(vec![
-            Op::LoadI { dst: 0, value: 1 }, // truthy
-            Op::JmpT { cond: 0, target: 3 },
-            Op::LoadI { dst: 1, value: 999 }, // skipped
-            Op::LoadI { dst: 2, value: 7 },
-        ]);
-        assert_eq!(vm.r[1].as_int(), 0);
-        assert_eq!(vm.r[2].as_int(), 7);
-    }
-
-    #[test]
-    fn jmpt_falls_through_when_cond_is_false() {
-        let vm = run(vec![
-            Op::LoadI { dst: 0, value: 0 },
-            Op::JmpT { cond: 0, target: 3 },
-            Op::LoadI { dst: 1, value: 11 },
-            Op::LoadI { dst: 2, value: 22 },
-        ]);
-        assert_eq!(vm.r[1].as_int(), 11);
-        assert_eq!(vm.r[2].as_int(), 22);
     }
 
     /// The callee's slots sit above the caller's, Ret drops them again.
