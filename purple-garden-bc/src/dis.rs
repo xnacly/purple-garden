@@ -269,8 +269,14 @@ impl<'dis, S: std::alloc::Allocator + Clone, A: std::alloc::Allocator + Clone>
                 Op::Jmp { target } => {
                     format!("jmp {target:04x} <{}>", target_label(*target, cur_func))
                 }
-                Op::Tail { func, base } => format!(
-                    "tail {func:04x} <{}>, base r{base}",
+                Op::Tail { func } => {
+                    format!(
+                        "tail {func:04x} <{}>",
+                        funcs_by_pc.get(func).unwrap().name()
+                    )
+                }
+                Op::TailWin { func, base } => format!(
+                    "tail_win {func:04x} <{}>, base r{base}",
                     funcs_by_pc.get(func).unwrap().name()
                 ),
                 Op::JmpT { cond, target } => format!(

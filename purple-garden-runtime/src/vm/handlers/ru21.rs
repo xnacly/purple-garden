@@ -98,7 +98,7 @@ pub(super) unsafe fn call<const B: bool>(
     }
 }
 
-pub(super) unsafe fn tail<const B: bool>(
+pub(super) unsafe fn tail_win<const B: bool>(
     vm: V,
     code: *const Packed,
     pc: usize,
@@ -107,28 +107,23 @@ pub(super) unsafe fn tail<const B: bool>(
 ) -> usize {
     unsafe {
         let vm = &mut *vm;
-        let func = op.ru21().1;
+        let (base, func) = op.ru21();
         if B {
             vm.backtrace.push(func as usize);
         }
 
         let (slots, argc) = (*code.add(func as usize - 1)).u8u5();
-        let base = op.r();
-        // bc only gives a tail call a window for up to op::TAIL_WINDOW_ARGS args. The window is above
-        // r0, so copying forwards is fine with them overlapping. Straight line on purpose: as a
-        // loop LLVM vectorizes or unrolls it and every Tail pays for the registers that takes.
-        if base != 0 {
-            let src = regs.add(base as usize);
-            *regs = *src;
-            if argc > 1 {
-                *regs.add(1) = *src.add(1);
-            }
-            if argc > 2 {
-                *regs.add(2) = *src.add(2);
-            }
-            if argc > 3 {
-                *regs.add(3) = *src.add(3);
-            }
+        // straight line, as a loop LLVM vectorizes it and every TailWin pays for that
+        let src = regs.add(base as usize);
+        *regs = *src;
+        if argc > 1 {
+            *regs.add(1) = *src.add(1);
+        }
+        if argc > 2 {
+            *regs.add(2) = *src.add(2);
+        }
+        if argc > 3 {
+            *regs.add(3) = *src.add(3);
         }
         // The callee reuses the frame, its slots replace ours. Slots it doesn't need may stay
         // reserved, Op::Ret drops them.

@@ -624,7 +624,10 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
         // root frame in Vm::new gives this Ret a frame to pop.
         if is_root
             && self.entry_native_idx.is_none()
-            && !matches!(self.buf.last(), Some(Op::Ret { .. } | Op::Tail { .. }))
+            && !matches!(
+                self.buf.last(),
+                Some(Op::Ret { .. } | Op::Tail { .. } | Op::TailWin { .. })
+            )
         {
             self.emit(Op::Ret { src: 0 });
         }
@@ -1137,9 +1140,10 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
                 }
                 match target {
                     CcCallTarget::Bc { pc } => {
-                        self.emit(Op::Tail {
-                            func: pc as u32,
-                            base: window.unwrap_or(0),
+                        let func = pc as u32;
+                        self.emit(match window {
+                            Some(base) => Op::TailWin { func, base },
+                            None => Op::Tail { func },
                         });
                     }
                     CcCallTarget::Native {
@@ -1159,7 +1163,7 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
     }
 
     /// Where the args of a tail call already sit next to each other, if not in `r0..`: then
-    /// [`Op::Tail`] copies them down instead of moves. Only if no arg has to move there, moving
+    /// [`Op::TailWin`] copies them down instead of moves. Only if no arg has to move there, moving
     /// into a window and copying down puts two hops on the loop's dependency chain.
     fn tail_window(&self, args: &[Id]) -> Option<u8> {
         if args.len() > TAIL_WINDOW_ARGS {
@@ -1534,7 +1538,7 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
                 | Op::JmpDNLe { target, .. } => {
                     *target = old_to_new[*target as usize];
                 }
-                Op::Call { func, .. } | Op::Tail { func, .. } => {
+                Op::Call { func, .. } | Op::Tail { func } | Op::TailWin { func, .. } => {
                     *func = old_to_new[*func as usize] as u32;
                 }
                 _ => {}

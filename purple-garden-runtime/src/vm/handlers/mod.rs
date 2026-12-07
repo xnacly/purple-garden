@@ -69,7 +69,8 @@ impl<const B: bool> Handlers<B> {
             Tag::JmpDNLe => rrt16::jmp_d_nle::<B>,
             Tag::Switch => rk1u20::switch::<B>,
             Tag::Lookup => rrk1u15::lookup::<B>,
-            Tag::Tail => ru21::tail::<B>,
+            Tag::Tail => u26::tail::<B>,
+            Tag::TailWin => ru21::tail_win::<B>,
             Tag::Call => ru21::call::<B>,
             Tag::Sys => u5ru16::sys::<B>,
             Tag::Native => ru16k1::native::<B>,
@@ -144,6 +145,7 @@ mod rt16;
 pub(crate) mod ru16k1;
 mod ru21;
 mod t16;
+mod u26;
 mod u5ru16;
 
 pub(super) unsafe fn enter<const B: bool>(

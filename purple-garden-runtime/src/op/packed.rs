@@ -74,6 +74,11 @@ impl Packed {
     }
 
     #[inline(always)]
+    pub fn u26(self) -> u32 {
+        self.0 >> 6
+    }
+
+    #[inline(always)]
     pub fn rt16(self) -> (u8, u16) {
         (self.r(), self.bits(11, 16) as u16)
     }
@@ -143,6 +148,7 @@ impl Packed {
 /// ru21     := r5 idx21
 /// u8u5     := slots8 argc5, the rest reserved
 /// t16      := target16
+/// u26      := func26
 /// rt16     := cond5 target16
 /// rrt16    := lhs5 rhs5 target16
 /// ri5t16   := lhs5 imm5 target16
@@ -185,6 +191,9 @@ macro_rules! encode_packed {
         ($slots as u32) << 6 | ($argc as u32) << 14
     };
     (t16,$target:expr) => {
+        encode_packed!(r, $target)
+    };
+    (u26,$target:expr) => {
         encode_packed!(r, $target)
     };
     (rt16,$r:expr,$target:expr) => {
@@ -287,7 +296,7 @@ impl super::Op {
                         encode_packed!(ru21, cond, check as u32)
                     }
                     crate::op::Op::StoreSlot { slot, src } => encode_packed!(ru21, src, slot),
-                    crate::op::Op::Call { func, base } | crate::op::Op::Tail { func, base } => {
+                    crate::op::Op::Call { func, base } | crate::op::Op::TailWin { func, base } => {
                         debug_assert!(func < 1 << 21);
                         encode_packed!(ru21, base, func)
                     }
@@ -299,6 +308,12 @@ impl super::Op {
                     crate::op::Op::Meta { slots, argc } => {
                         debug_assert!(argc < 32);
                         encode_packed!(u8u5, slots, argc)
+                    }
+
+                    // u26
+                    crate::op::Op::Tail { func } => {
+                        debug_assert!(func < 1 << 26);
+                        encode_packed!(u26, func)
                     }
 
                     // rt16
@@ -463,6 +478,13 @@ mod tests {
         );
         assert_eq!(
             enc(Op::Tail {
+                func: (1 << 26) - 1
+            })
+            .u26(),
+            (1 << 26) - 1
+        );
+        assert_eq!(
+            enc(Op::TailWin {
                 func: (1 << 21) - 1,
                 base: 31
             })
