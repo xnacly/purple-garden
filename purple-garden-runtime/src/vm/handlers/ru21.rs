@@ -77,14 +77,9 @@ pub(super) unsafe fn call<const B: bool>(
             vm.backtrace.push(func as usize);
         }
 
-        let depth = vm.frame_depth;
-        if std::hint::unlikely(depth == vm.frames.len()) {
-            trap!(vm, Anomaly::StackOverflow { pc });
-        }
-
-        // The callee's window must end below its slots
         let (slots, _) = (*code.add(func as usize - 1)).u8u5();
-        let floor = vm.floor.wrapping_sub(usize::from(slots));
+        let frame = vm.floor.cast::<CallFrame>().wrapping_sub(1);
+        let floor = frame.cast::<Value>().wrapping_sub(usize::from(slots));
         let regs = regs.add(base as usize);
         trap_if!(
             vm,
@@ -92,14 +87,13 @@ pub(super) unsafe fn call<const B: bool>(
             Anomaly::StackOverflow { pc }
         );
 
-        // SAFETY: depth < frames.len() checked above
-        *vm.frames.get_unchecked_mut(depth) = CallFrame {
+        frame.write(CallFrame {
             return_to: pc,
-            floor: vm.floor,
+            prev: vm.frame,
             base: u32::from(base),
-        };
+        });
+        vm.frame = frame;
         vm.floor = floor;
-        vm.frame_depth = depth + 1;
         next!(vm, regs, code, func as usize)
     }
 }
@@ -137,13 +131,9 @@ pub(super) unsafe fn tail<const B: bool>(
             }
         }
         // The callee reuses the frame, its slots replace ours. Slots it doesn't need may stay
-        // reserved, Op::Ret drops them. The root frame from Vm::new keeps frame_depth above 0.
+        // reserved, Op::Ret drops them.
         if slots != 0 {
-            let floor = vm
-                .frames
-                .get_unchecked(vm.frame_depth - 1)
-                .floor
-                .wrapping_sub(usize::from(slots));
+            let floor = vm.frame.cast::<Value>().wrapping_sub(usize::from(slots));
             trap_if!(
                 vm,
                 regs.wrapping_add(REGISTER_COUNT) > floor,

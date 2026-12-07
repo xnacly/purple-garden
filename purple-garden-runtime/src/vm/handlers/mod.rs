@@ -170,13 +170,16 @@ unsafe fn ret<const B: bool>(vm: V, code: *const Packed, _pc: usize, op: Packed,
             vm.backtrace.pop();
         }
 
-        // The root frame from Vm::new keeps this from underflowing.
-        let depth = vm.frame_depth - 1;
-        vm.frame_depth = depth;
-        let frame = *vm.frames.get_unchecked(depth);
-        vm.floor = frame.floor;
-        let regs = regs.sub(frame.base as usize);
-        next!(vm, regs, code, frame.return_to.wrapping_add(1))
+        let frame = vm.frame;
+        let CallFrame {
+            return_to,
+            prev,
+            base,
+        } = *frame;
+        vm.floor = frame.add(1).cast();
+        vm.frame = prev;
+        let regs = regs.sub(base as usize);
+        next!(vm, regs, code, return_to.wrapping_add(1))
     }
 }
 

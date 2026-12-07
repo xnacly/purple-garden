@@ -320,7 +320,7 @@ ops! {
     ///   in `bc::Cc::emit_arg_shuffle` before the [`Op::Call`] op.
     /// - The result is returned in the callee's `r0`, the caller's `r{base}`.
     /// - The dispatcher pushes a [`CallFrame`](crate::vm::CallFrame) holding the return pc,
-    ///   `base` and the caller's floor, then reserves the callee's slots from its [`Op::Meta`]
+    ///   `base` and the caller's frame, then reserves the callee's slots from its [`Op::Meta`]
     ///   below it. The matching [`Op::Ret`] drops them and resumes.
     Call {
         func: u32,

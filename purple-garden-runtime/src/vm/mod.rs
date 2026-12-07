@@ -14,16 +14,15 @@ mod alloc;
 mod config;
 pub(crate) mod handlers;
 
-pub use config::{VmConfig, frames_in};
+pub use config::VmConfig;
 
 type CollectFn<'vm> = fn(&mut Vm<'vm>);
 
+/// Lies directly above its function's slots.
 #[derive(Debug, Clone, Copy)]
 pub struct CallFrame {
     pub return_to: usize,
-    /// The caller's [`Vm::floor`], [`Op::Ret`](crate::op::Op::Ret) drops the callee's slots
-    /// back to it.
-    pub floor: *mut Value,
+    pub prev: *mut CallFrame,
     /// Base of register file, when a function is called in the virtual machine, this base is equiv
     /// to r0, meaning the arguments to the call start at the base, this replaces the previously
     /// used stack, meaning values which would be clobbered are now simply before self's base.
@@ -37,6 +36,8 @@ pub struct DebugInfo {
     /// node that produced the op at `pc`.
     pc_to_span: Box<[u32]>,
 }
+
+const _: () = assert!(size_of::<CallFrame>().is_multiple_of(size_of::<Value>()));
 
 impl DebugInfo {
     #[must_use]
@@ -52,9 +53,8 @@ impl DebugInfo {
     }
 }
 
-/// Machine stack a running vm keeps for itself: [`Vm::run`] hands this much of its own stack
-/// frame to [`Vm::run_in`], and native code leaves this much at the bottom of the thread's stack
-/// for builtins and the trap path.
+/// Machine stack native code leaves at the bottom of the thread's stack for builtins and the trap
+/// path.
 pub const STACK_MARGIN: usize = 1 << 20;
 
 /// Where JIT code reads [`Vm::native_stack_limit`] from the vm pointer.
@@ -80,8 +80,10 @@ pub struct Vm<'vm> {
     window: isize,
     pub pc: usize,
 
-    frames: Box<[CallFrame]>,
-    frame_depth: usize,
+    /// The frame of the running function, see [`CallFrame`].
+    frame: *mut CallFrame,
+    /// [`VmConfig::stack_size`] MiB [`Vm::run`] runs on, see [`Vm::run_in`].
+    stack: Box<[MaybeUninit<Value>]>,
 
     pub bytecode: Box<[Packed]>,
     pub globals: Box<[Value]>,
@@ -136,13 +138,6 @@ impl<'vm> Vm<'vm> {
     /// The GC takes its pages from `alloc`.
     #[must_use]
     pub fn new_in(config: VmConfig, alloc: impl Allocator + 'vm) -> Self {
-        // Zeroed pages come untouched from the OS, so only the depth a program
-        // reaches becomes resident. All zero is a valid, empty CallFrame.
-        let mut frames = unsafe {
-            Box::<[CallFrame]>::new_zeroed_slice(frames_in(config.stack_size).saturating_add(1))
-                .assume_init()
-        };
-        frames[0] = Self::root_frame();
         let collect = if config.no_gc {
             Self::collect_noop
         } else {
@@ -152,8 +147,10 @@ impl<'vm> Vm<'vm> {
         let mut vm = Self {
             r: [const { Value(0) }; REGISTER_COUNT],
             window: RESTING,
-            frames,
-            frame_depth: 1,
+            frame: std::ptr::null_mut(),
+            stack: Box::new_uninit_slice(
+                config.stack_size.saturating_mul(crate::MIB) / size_of::<Value>(),
+            ),
             pc: 0,
             bytecode: Box::default(),
             globals: Box::default(),
@@ -176,49 +173,36 @@ impl<'vm> Vm<'vm> {
         vm
     }
 
-    fn root_frame() -> CallFrame {
-        // The VM enters a top-level function directly, so its trailing Op::Ret
-        // needs a frame to pop. Popping this synthetic frame lands on the
-        // trailing Op::Halt and drains any pending trap. `return_to` is a
-        // placeholder; `run` patches it once the bytecode length is known.
-        CallFrame {
-            return_to: usize::MAX,
-            floor: std::ptr::null_mut(),
-            base: 0,
-        }
-    }
-
     /// Prepare the VM for a new execution
     ///
-    /// [`Self::run`] consumes the synthetic root frame when the entered function returns. Call this
-    /// before every independent invocation; it also discards call state left behind by a trapped
-    /// run.
+    /// Call this before every independent invocation; it also discards call state left behind by
+    /// a trapped run.
     pub fn reset(&mut self) {
         // poison le well in debugging so we know whats going on
         #[cfg(debug_assertions)]
         self.r.fill(Value(0xDEAD_AFFE_DEAD_AFFE));
         self.window = RESTING;
         self.pc = usize::MAX;
-        self.frames[0] = Self::root_frame();
-        self.frame_depth = 1;
         self.backtrace.clear();
         self.pending_trap = None;
         self.native_stack_limit =
             purple_garden_shared::stack::thread_stack_low().map_or(0, |low| low + STACK_MARGIN);
     }
 
-    /// [`Vm::run_in`] on [`STACK_MARGIN`] bytes of this function's stack frame.
+    /// [`Vm::run_in`] on the vm's own [`VmConfig::stack_size`] MiB.
     pub fn run<const BACKTRACE: bool>(&mut self, syscalls: &[BuiltinFn]) -> Result<(), Anomaly> {
-        let mut stack = [MaybeUninit::<u8>::uninit(); STACK_MARGIN];
-        self.run_in::<BACKTRACE>(syscalls, &mut stack)
+        let mut stack = std::mem::take(&mut self.stack);
+        let result = self.run_in::<BACKTRACE>(syscalls, &mut stack);
+        self.stack = stack;
+        result
     }
 
-    /// Run from [`Vm::pc`] on `stack`: register windows grow up from its start, slots down from
-    /// its end. Both only live while this runs.
+    /// Run from [`Vm::pc`] on `stack`: register windows grow up from its start, call frames and
+    /// slots down from its end. All of them only live while this runs.
     pub fn run_in<const BACKTRACE: bool>(
         &mut self,
         syscalls: &[BuiltinFn],
-        stack: &mut [MaybeUninit<u8>],
+        stack: &mut [MaybeUninit<Value>],
     ) -> Result<(), Anomaly> {
         let Some(last) = self.bytecode.last() else {
             return Ok(());
@@ -228,36 +212,39 @@ impl<'vm> Vm<'vm> {
             "bytecode must end in Op::Halt (bc::Cc::finalize emits it)"
         );
         let halt = self.bytecode.len() - 1;
-        // wrapping_sub covers bytecode that is only a Halt.
-        self.frames[0].return_to = halt.wrapping_sub(1);
-
         let pc = self.pc;
         if pc > halt {
             return Ok(());
         }
 
-        let skip = stack
-            .as_ptr()
-            .align_offset(align_of::<Value>())
-            .min(stack.len());
-        let stack = &mut stack[skip..];
         // Registers above the ones a function wrote are read by the debug check in Op::Sys
         #[cfg(debug_assertions)]
-        stack.fill(MaybeUninit::new(0xAF));
-        let len = stack.len() / size_of::<Value>();
+        stack.fill(MaybeUninit::new(Value(0xAFAF_AFAF_AFAF_AFAF)));
+        let len = stack.len();
         let regs = stack.as_mut_ptr().cast::<Value>();
         let slots = pc
             .checked_sub(1)
             .map(|at| self.bytecode[at])
             .filter(|header| header.tag() == Tag::Meta)
             .map_or(0, |header| usize::from(header.u8u5().0));
-        if len < REGISTER_COUNT + slots {
+        if len < REGISTER_COUNT + size_of::<CallFrame>() / size_of::<Value>() + slots {
             return Err(Anomaly::StackOverflow { pc });
         }
-        // SAFETY: len values fit the stack, the root window and the entry's slots fit in them
-        let end = unsafe { regs.add(len) };
-        self.frames[0].floor = end;
-        self.floor = end.wrapping_sub(slots);
+        // SAFETY: checked above
+        let root = unsafe { regs.add(len).cast::<CallFrame>().sub(1) };
+        // The entry function is entered directly, its trailing Op::Ret returns through this frame
+        // to the trailing Op::Halt and drains any pending trap. wrapping_sub covers bytecode that
+        // is only a Halt.
+        // SAFETY: see above
+        unsafe {
+            root.write(CallFrame {
+                return_to: halt.wrapping_sub(1),
+                prev: std::ptr::null_mut(),
+                base: 0,
+            });
+        }
+        self.frame = root;
+        self.floor = root.cast::<Value>().wrapping_sub(slots);
 
         // SAFETY: see above
         unsafe { regs.copy_from_nonoverlapping(self.r.as_ptr(), REGISTER_COUNT) };
