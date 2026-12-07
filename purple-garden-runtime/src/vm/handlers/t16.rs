@@ -5,9 +5,10 @@ pub(super) unsafe fn jmp<const B: bool>(
     code: *const Packed,
     _pc: usize,
     op: Packed,
+    regs: R,
 ) -> usize {
     unsafe {
         let target = op.t16();
-        next!(vm, code, target as usize)
+        next!(vm, regs, code, target as usize)
     }
 }

@@ -5,11 +5,12 @@ pub(super) unsafe fn idx<const B: bool>(
     code: *const Packed,
     pc: usize,
     op: Packed,
+    regs: R,
 ) -> usize {
     unsafe {
         let (dst, target, idx, stride) = op.rrri11();
-        let idx = r!(vm, idx).as_int();
-        let ptr = r!(vm, target).as_ptr::<u8>();
+        let idx = r!(regs, idx).as_int();
+        let ptr = r!(regs, target).as_ptr::<u8>();
 
         // idx has to uphold 0<=idx<len(src), where len(src) is ptr+0, see layout of arrays
         trap_if!(
@@ -19,7 +20,7 @@ pub(super) unsafe fn idx<const B: bool>(
         );
 
         let offset = 8 + idx as usize * stride as usize;
-        r_mut!(vm, dst) = Value::from_ptr(ptr.add(offset));
-        next!(vm, code, pc.wrapping_add(1))
+        r_mut!(regs, dst) = Value::from_ptr(ptr.add(offset));
+        next!(vm, regs, code, pc.wrapping_add(1))
     }
 }

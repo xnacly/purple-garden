@@ -2,10 +2,10 @@
 //!
 //! IR is lowered to native code after a pre-pass uses xralloc2 to map SSA values to x86 registers.
 //!
-//! The native ABI keeps `*mut Vm` in `rbx`. `Vm::r` being the first field, `rbx` is the base of the VM
-//! register file. Arguments arrive in `vm.r[0..n]`; return register is `vm.r[0]`. All
-//! computation happen in GPRs. The jit moves arguments from `vm.r[0..n]` to GPRs in a jitted
-//! functions prologue.
+//! The native ABI keeps `*mut Vm` in `rbx`, the current VM register window is `Vm::window` bytes
+//! past it.
+//! Arguments arrive in its `r0..n`; return register is its `r0`. All computation happen in GPRs.
+//! The jit moves arguments from the window to GPRs in a jitted functions prologue.
 //!
 //! A trap records its anomaly in a runtime helper, which leaves every native frame through
 //! `jit_abort` back to the interpreter, so calls need no trap check. Native functions
@@ -43,14 +43,13 @@ macro_rules! skip {
     }};
 }
 
-/// `rbx` holds `*mut Vm` == `&vm.r[0]`, base for slot loads/stores. Callee saved, so Rust keeps
-/// it across calls, `enter_native` sets it.
+/// `rbx` holds `*mut Vm`. Callee saved, so Rust keeps it across calls, `enter_native` sets it.
 const VM: Reg = RBX;
 /// Never holds a value: breaks edge-move cycles and holds helper addresses.
 const GPR_SCRATCH: Reg = RAX;
 /// Native functions take argument i in `ARG_GPRS[i]`, or in `xmm{i}` if it is a Double, and
-/// return in `rax` or `xmm0`, see `enter_native`. Arguments past these stay in `vm.r[i]`, where
-/// the interpreter put them; natives don't pass them to each other yet.
+/// return in `rax` or `xmm0`, see `enter_native`. Arguments past these stay in the VM register
+/// window, where the interpreter put them; natives don't pass them to each other yet.
 const ARG_GPRS: [Reg; 6] = [RSI, RDX, RCX, R8, R9, R10];
 
 /// A builtin's native entry takes its arguments after the vm in `rdi`: these in order for
@@ -255,6 +254,8 @@ pub struct Scratch<S: Allocator> {
     saves: Vec<(Preg, Location), S>,
     /// Register hint per value, a block param gets its edge arg's register.
     hints: Vec<Option<Preg>, S>,
+    /// Slot hint per block param, its edge arg's slot.
+    slot_hints: Vec<Option<u16>, S>,
     /// Class per value, a block param gets its edge arg's.
     classes: Vec<Class, S>,
     /// The `(reg, copy)` pairs [`Lowering::prealloc`] planned, per row from `copies_at[row]` to
@@ -285,6 +286,7 @@ impl<S: Allocator + Clone> Scratch<S> {
             move_pairs: Vec::new_in(scratch.clone()),
             saves: Vec::new_in(scratch.clone()),
             hints: Vec::new_in(scratch.clone()),
+            slot_hints: Vec::new_in(scratch.clone()),
             classes: Vec::new_in(scratch.clone()),
             copies: Vec::new_in(scratch.clone()),
             copies_at: Vec::new_in(scratch.clone()),
@@ -432,6 +434,7 @@ struct Lowering<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> {
     /// Reusable `(reg, copy)` buffer of [`Lowering::save_clobbered`].
     saves: &'a mut Vec<(Preg, Location), S>,
     hints: &'a mut Vec<Option<Preg>, S>,
+    slot_hints: &'a mut Vec<Option<u16>, S>,
     classes: &'a mut Vec<Class, S>,
     /// [`GPR_TEMPS`] and [`XMM_TEMPS`] the current instruction took.
     temps: [usize; 2],
@@ -461,6 +464,7 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
             move_pairs,
             saves,
             hints,
+            slot_hints,
             classes,
             copies,
             copies_at,
@@ -497,6 +501,7 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
             move_pairs,
             saves,
             hints,
+            slot_hints,
             classes,
             copies,
             copies_at,
@@ -564,15 +569,24 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
                 let offset = 8 * i as u32;
                 self.temps = [0; 2];
                 let dst = self.def_id(param.id);
+                self.emit(Insn::LoadMem {
+                    dst: GPR_SCRATCH,
+                    base: VM,
+                    offset: purple_garden_runtime::WINDOW_OFFSET as u32,
+                });
+                self.emit(Insn::Add {
+                    dst: GPR_SCRATCH,
+                    src: VM,
+                });
                 self.emit(match dst {
                     Preg::Gpr(dst) => Insn::LoadMem {
                         dst: Reg(dst),
-                        base: VM,
+                        base: GPR_SCRATCH,
                         offset,
                     },
                     Preg::Fpr(dst) => Insn::LoadMemSd {
                         dst: Xmm(dst),
-                        base: VM,
+                        base: GPR_SCRATCH,
                         offset,
                     },
                 });
@@ -655,6 +669,8 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
         self.ra.reset(self.liveness.len(), gprs, fprs);
         self.hints.clear();
         self.hints.resize(self.liveness.len(), None);
+        self.slot_hints.clear();
+        self.slot_hints.resize(self.liveness.len(), None);
         self.classes.clear();
         self.classes.resize(self.liveness.len(), Class::Gpr);
         self.copies.clear();
@@ -690,6 +706,12 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
                 continue;
             }
             self.copies_at.push(self.copies.len() as u32);
+            // an unhinted param would take the register a later one is hinted to
+            for &param in func.params(block.params) {
+                if self.hints[param.0 as usize].is_some() {
+                    self.alloc(param, self.classes[param.0 as usize], pos);
+                }
+            }
             for &param in func.params(block.params) {
                 self.alloc(param, self.classes[param.0 as usize], pos);
             }
@@ -710,8 +732,10 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
                 let dst = func.params(func.blocks[target.0 as usize].params);
                 for (&src, &dst) in func.params(params).iter().zip(dst) {
                     self.classes[dst.0 as usize] = self.classes[src.0 as usize];
-                    if let Some(reg) = self.ra.reg(src) {
-                        self.hints[dst.0 as usize] = Some(reg);
+                    match self.ra.location(src) {
+                        Some(Location::Reg(reg)) => self.hints[dst.0 as usize] = Some(reg),
+                        Some(Location::Stack(slot)) => self.slot_hints[dst.0 as usize] = Some(slot),
+                        None => {}
                     }
                 }
             };
@@ -886,10 +910,14 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
     fn alloc(&mut self, id: ir::Id, class: Class, at: u32) {
         let last_use = self.liveness[id.0 as usize].1;
         self.classes[id.0 as usize] = class;
-        match self.hints[id.0 as usize] {
-            Some(hint) => self.ra.alloc_with_hint(id, class, at, last_use, hint),
-            None => self.ra.alloc(id, class, at, last_use),
-        };
+        self.ra.alloc_hinted(
+            id,
+            class,
+            at,
+            last_use,
+            self.hints[id.0 as usize],
+            self.slot_hints[id.0 as usize],
+        );
     }
 
     fn give_back_copies(&mut self, start: usize) {
@@ -1836,7 +1864,7 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
                 );
             }
             ir::Terminator::BranchCmp {
-                op: BinOp::SEq,
+                op,
                 lhs,
                 rhs,
                 yes: (yes, yes_params),
@@ -1849,17 +1877,36 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
                 let no_dst = func.params(func.blocks[no.0 as usize].params);
 
                 let lhs = self.ensure_register(*lhs);
-                let lhs = self.gpr(lhs);
                 let rhs = self.ensure_register(*rhs);
-                let rhs = self.gpr(rhs);
-                // Strings are interned: equal contents share one pointer.
-                self.emit(Insn::Cmp { lhs, rhs });
-                self.branch(
-                    Cond::Zero,
-                    (*yes, yes_src, yes_dst),
-                    (*no, no_src, no_dst),
-                    next,
-                );
+                let cond = match op {
+                    // like the Bin lowering: `<` and `<=` swapped, so NaN takes the no edge
+                    BinOp::DLt | BinOp::DLe | BinOp::DGt | BinOp::DGe => {
+                        let (lhs, rhs) = (self.xmm(lhs), self.xmm(rhs));
+                        let (lhs, rhs) = if matches!(op, BinOp::DLt | BinOp::DLe) {
+                            (rhs, lhs)
+                        } else {
+                            (lhs, rhs)
+                        };
+                        self.emit(Insn::Ucomisd { lhs, rhs });
+                        match op {
+                            BinOp::DLt | BinOp::DGt => Cond::Above,
+                            _ => Cond::AboveEq,
+                        }
+                    }
+                    // Strings are interned: equal contents share one pointer.
+                    _ => {
+                        let (lhs, rhs) = (self.gpr(lhs), self.gpr(rhs));
+                        self.emit(Insn::Cmp { lhs, rhs });
+                        match op {
+                            BinOp::ILt => Cond::Less,
+                            BinOp::ILe => Cond::LessEq,
+                            BinOp::IGt => Cond::Greater,
+                            BinOp::IGe => Cond::GreaterEq,
+                            _ => Cond::Zero,
+                        }
+                    }
+                };
+                self.branch(cond, (*yes, yes_src, yes_dst), (*no, no_src, no_dst), next);
             }
             ir::Terminator::Tail {
                 func: callee, args, ..

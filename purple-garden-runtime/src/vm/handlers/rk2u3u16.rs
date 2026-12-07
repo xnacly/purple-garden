@@ -6,6 +6,7 @@ pub(super) unsafe fn alloc<const B: bool>(
     code: *const Packed,
     pc: usize,
     op: Packed,
+    regs: R,
 ) -> usize {
     unsafe {
         let vm = &mut *vm;
@@ -14,7 +15,7 @@ pub(super) unsafe fn alloc<const B: bool>(
             kind,
             Layout::from_size_align_unchecked(size as usize, align as usize),
         );
-        r_mut!(vm, dst) = Value::from_ptr(ptr.as_ptr());
-        next!(vm, code, pc.wrapping_add(1))
+        r_mut!(regs, dst) = Value::from_ptr(ptr.as_ptr());
+        next!(vm, regs, code, pc.wrapping_add(1))
     }
 }

@@ -110,27 +110,25 @@ globals:
   0000:    2432902008176640000
 
 00000000 <factorial>:
-  0000:    push r2                                    ; 6: fn factorial(n:Int a:Int) Int {
-  0001:    jmpne_imm r0, #0, 0005 <factorial.bb_0005> ; 8: n == 0 { a }
-  0002:    mov r0, r1
-  0003:    pop r2
-  0004:    ret
-00000005 <factorial.bb_0005>:
-  0005:    isub_imm r2, r0, #1                        ; 9: { factorial(n-1 n*a) }
-  0006:    imul r1, r0, r1
-  0007:    mov r0, r2
-  0008:    pop r2
-  0009:    tail 0000 <factorial>
+  0000:    3d 80 00 00    meta slots=0 argc=2
+  0001:    22 00 03 00    jmpne_imm r0, #0, 0003 <factorial.bb_0003> ; 8: n == 0 { a }
+  0002:    79 00 00 00    ret r1
+00000003 <factorial.bb_0003>:
+  0003:    83 00 01 00    isub_imm r2, r0, #1                        ; 9: { factorial(n-1 n*a) }
+  0004:    44 00 01 00    imul r1, r0, r1
+  0005:    1b 10 00 00    mov r0, r2
+  0006:    2b 08 00 00    tail 0001 <factorial>, base r0
 
-0000000a <entry>:
-  000a:    load_imm r0, #20                           ; 13: testing.assert(factorial(20 1) == 2432902008176640000)
-  000b:    load_imm r1, #1
-  000c:    call 0000 <factorial>
-  000d:    load_global r1, 0
-  000e:    ieq r0, r0, r1
-  000f:    sys 0 <testing.assert>
-  0010:    ret
-  0011:    halt
+00000007 <entry>:
+  0007:    3d 00 00 00    meta slots=0 argc=0
+  0008:    1c a0 00 00    load_imm r0, #20                           ; 13: testing.assert(factorial(20 1) == 2432902008176640000)
+  0009:    5c 08 00 00    load_imm r1, #1
+  000a:    2c 08 00 00    call 0001 <factorial>, base r0
+  000b:    5d 00 00 00    load_global r1, 0
+  000c:    0e 00 01 00    ieq r0, r0, r1
+  000d:    3a 00 00 00    assert r0, Assertion
+  000e:    39 00 00 00    ret r0
+  000f:    3b 00 00 00    halt
 ```
 
 ### JIT disassembly

@@ -2120,6 +2120,7 @@ mod tests_x86 {
             Op::Native {
                 idx: 0,
                 returns_double: false,
+                base: 0,
             },
             Op::Halt,
         ]

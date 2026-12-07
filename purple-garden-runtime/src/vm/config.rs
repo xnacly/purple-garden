@@ -1,12 +1,11 @@
-use crate::{DEFAULT_STACK_SIZE, MIB};
-
-use super::CallFrame;
+use crate::DEFAULT_STACK_SIZE;
 
 #[derive(Clone, Copy, Debug)]
 pub struct VmConfig {
     pub backtrace: bool,
     pub no_gc: bool,
-    /// Size of the call stack in MiB, see [`frames_in`].
+    /// MiB of register windows, call frames and slots [`Vm::run`](super::Vm::run) runs on,
+    /// exceeding it raises a stack overflow.
     pub stack_size: usize,
 }
 
@@ -18,10 +17,4 @@ impl Default for VmConfig {
             stack_size: DEFAULT_STACK_SIZE,
         }
     }
-}
-
-/// Call depth `mib` MiB holds; debug frames are twice as wide as release ones.
-#[must_use]
-pub const fn frames_in(mib: usize) -> usize {
-    mib.saturating_mul(MIB) / size_of::<CallFrame>()
 }

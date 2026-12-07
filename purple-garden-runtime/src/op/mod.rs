@@ -65,15 +65,6 @@ ops! {
         lhs: u8,
         rhs: u8,
     },
-    /// `r[dst] = r[lhs] - imm`. Lowered from IR `BinImm`, but only when
-    /// the constant sat on the `ISub`'s rhs side
-    /// (subtraction isn't commutative and we don't currently emit an
-    /// `imm - r[x]` form).
-    ISubI {
-        dst: u8,
-        lhs: u8,
-        imm: i16,
-    },
     IMul {
         dst: u8,
         lhs: u8,
@@ -128,11 +119,6 @@ ops! {
         lhs: u8,
         rhs: u8,
     },
-    IGt {
-        dst: u8,
-        lhs: u8,
-        rhs: u8,
-    },
     IEq {
         dst: u8,
         lhs: u8,
@@ -182,18 +168,8 @@ ops! {
         lhs: u8,
         rhs: u8,
     },
-    DGt {
-        dst: u8,
-        lhs: u8,
-        rhs: u8,
-    },
     /// Int `<=` is `!(>)`, a NaN makes that wrong for doubles.
     DLe {
-        dst: u8,
-        lhs: u8,
-        rhs: u8,
-    },
-    DGe {
         dst: u8,
         lhs: u8,
         rhs: u8,
@@ -222,12 +198,6 @@ ops! {
     Jmp {
         target: u16,
     },
-    /// Conditional jump: branch to `target` when `cond` is *truthy*.
-    /// Falls through when `cond` is zero.
-    JmpT {
-        cond: u8,
-        target: u16,
-    },
     /// Conditional jump: branch to `target` when `cond` is *falsy*.
     /// Falls through when `cond` is truthy. Lets a two-armed branch
     /// fuse its `JmpT yes; Jmp no` pair into a single op when `yes` is
@@ -236,26 +206,39 @@ ops! {
         cond: u8,
         target: u16,
     },
-    /// Conditional jump: branch when `r[lhs] == imm`.
-    JmpEqI {
-        lhs: u8,
-        imm: i8,
-        target: u16,
-    },
     /// Conditional jump: branch when `r[lhs] != imm`.
     JmpNeI {
         lhs: u8,
         imm: i8,
         target: u16,
     },
-    /// Conditional jump: branch when `r[lhs] == r[rhs]` by string content.
-    JmpSEq {
+    /// Conditional jump: branch when `r[lhs] != r[rhs]` by string content. Strings are
+    /// interned, so that is comparing the words, which makes it the Int and Bool `!=` too.
+    JmpSNe {
         lhs: u8,
         rhs: u8,
         target: u16,
     },
-    /// Conditional jump: branch when `r[lhs] != r[rhs]` by string content.
-    JmpSNe {
+    /// Conditional jump: branch when `r[lhs] < r[rhs]` as Ints.
+    JmpILt {
+        lhs: u8,
+        rhs: u8,
+        target: u16,
+    },
+    /// Conditional jump: branch when `r[lhs] >= r[rhs]` as Ints.
+    JmpIGe {
+        lhs: u8,
+        rhs: u8,
+        target: u16,
+    },
+    /// Conditional jump: branch when `!(r[lhs] < r[rhs])` as Doubles, also when either is NaN.
+    JmpDNLt {
+        lhs: u8,
+        rhs: u8,
+        target: u16,
+    },
+    /// Conditional jump: branch when `!(r[lhs] <= r[rhs])` as Doubles, also when either is NaN.
+    JmpDNLe {
         lhs: u8,
         rhs: u8,
         target: u16,
@@ -283,78 +266,56 @@ ops! {
     Tail {
         func: u32,
     },
+    /// [`Op::Tail`] with its args already next to each other at `r{base}`: the callee's
+    /// [`Op::Meta`] `argc` registers from there, 1 to [`TAIL_WINDOW_ARGS`], are copied down to
+    /// `r0` first.
+    TailWin {
+        func: u32,
+        base: u8,
+    },
 
     /// Call the function whose bytecode starts at pc `func`.
     ///
     /// Calling convention (codegen relies on this):
-    /// - Args are passed in `r0..r{argcount-1}`, set up by the parallel-move
-    ///   resolver in `bc::Cc::emit_arg_shuffle` before the [`Op::Call`] op.
-    /// - `r0` is both the first argument and the return-value slot (ARM-like).
-    /// - The result is returned in `r0`; the caller copies it to its real
-    ///   destination via a subsequent `Mov`.
-    /// - Callee-saved: the callee's prologue pushes `r1..r{max_reg}` and the
-    ///   epilogue pops them before every [`Op::Ret`] / [`Op::Tail`]. The caller
-    ///   only spills values in `r0..r{argcount-1}` (the arg-shuffle zone).
-    /// - The dispatcher pushes a [`CallFrame`] containing the return pc; the
-    ///   matching [`Op::Ret`] pops it and resumes.
+    /// - The callee's register window starts at the caller's `r{base}`, above every value the
+    ///   caller still needs: the callee may write anything from there up.
+    /// - Args are passed in `r{base}..r{base + argcount}`, set up by the parallel-move resolver
+    ///   in `bc::Cc::emit_arg_shuffle` before the [`Op::Call`] op.
+    /// - The result is returned in the callee's `r0`, the caller's `r{base}`.
+    /// - The dispatcher pushes a [`CallFrame`](crate::vm::CallFrame) holding the return pc,
+    ///   `base` and the caller's frame, then reserves the callee's slots from its [`Op::Meta`]
+    ///   below it. The matching [`Op::Ret`] drops them and resumes.
     Call {
         func: u32,
+        /// The callee's `r0` is the caller's `r{base}`.
+        base: u8,
     },
-    /// Invoke syscall. `idx` is the index into [`Vm::syscalls`]. See
+    /// Invoke syscall. `idx` is the index into [`Vm::syscalls`](crate::vm::Vm::syscalls). See
     /// [`crate::BuiltinFn`] for the syscall calling convention. It matches
-    /// [`Op::Call`]: args in `r0..r{argcount-1}`, result written to `r0`.
-    /// Call builtin `idx` with its `argc` arguments in `r0..argc`; it may
-    /// write `r0..max(argc, 1)`, the registers the caller spilled.
+    /// [`Op::Call`]: args in `r{base}..r{base + argc}`, result written to `r{base}`; it may
+    /// write `r{base}..r{base + max(argc, 1)}`.
     Sys {
         idx: u16,
         argc: u8,
+        /// The builtin's `r0` is `r{base}`.
+        base: u8,
     },
-    /// Enter the native function at [`Vm::syscalls`] index `idx` through
+    /// Enter the native function at [`Vm::syscalls`](crate::vm::Vm::syscalls) index `idx` through
     /// [`crate::enter_native`], or [`crate::enter_native_double`] if it returns a Double. A trap
     /// inside it leaves through [`crate::jit_abort`] back to here.
     Native {
         idx: u16,
         returns_double: bool,
+        /// The native function's `r0` is `r{base}`.
+        base: u8,
     },
-    /// Push `src` onto [`Vm::spilled`].
-    ///
-    /// Invariant: every function's bytecode must leave [`Vm::spilled`] at
-    /// the same depth on [`Op::Ret`] as on entry. Unbalanced push/pop pairs
-    /// silently corrupt the caller's spilled values; the debug check on
-    /// [`Op::Ret`] catches this in dev builds.
-    Push {
-        src: u8,
-    },
-    Push2 {
-        a: u8,
-        b: u8,
-    },
-    Push3 {
-        a: u8,
-        b: u8,
-        c: u8,
-    },
-    /// Pop the top of [`Vm::spilled`] into `dst`. See [`Op::Push`] for the
-    /// stack-balance invariant.
-    Pop {
-        dst: u8,
-    },
-    Pop2 {
-        a: u8,
-        b: u8,
-    },
-    Pop3 {
-        a: u8,
-        b: u8,
-        c: u8,
-    },
-    /// Overwrite the value `slot` below the top of [`Vm::spilled`] with `src`. Slots count from
-    /// the top, so `slot` includes everything pushed after the slot was reserved.
+    /// Overwrite slot `slot` of the current function with `src`, the value `slot` above
+    /// [`Vm::floor`](crate::vm::Vm::floor). Its slots are reserved from its [`Op::Meta`].
     StoreSlot {
         slot: u16,
         src: u8,
     },
-    /// Read the value `slot` below the top of [`Vm::spilled`] into `dst`, see [`Op::StoreSlot`].
+    /// Read slot `slot` of the current function into `dst`, see [`Op::StoreSlot`].
     LoadSlot {
         dst: u8,
         slot: u16,
@@ -403,7 +364,10 @@ ops! {
         /// distance between elements of array, so addr = arr + 8 + idx * stride
         stride: u16,
     },
-    Ret,
+    /// Return `src` to the caller in `r0`.
+    Ret {
+        src: u8,
+    },
     /// Trap with [`crate::Anomaly::AssertionFailed`] when `cond` is false.
     Assert {
         cond: u8,
@@ -412,7 +376,18 @@ ops! {
     /// Stop the dispatch loop
     Halt,
     Nop,
+    /// Never executed: the word in front of every bytecode function. [`Op::Call`],
+    /// [`Op::Tail`], [`Op::TailWin`] and [`Vm::run_in`](crate::vm::Vm::run_in) read it at
+    /// `func - 1` to reserve the function's `slots`, [`Op::TailWin`] also for how many args,
+    /// `argc`, to copy. The bits past `argc` are reserved.
+    Meta {
+        slots: u8,
+        argc: u8,
+    },
 }
+
+/// Args an [`Op::TailWin`] copies at most.
+pub const TAIL_WINDOW_ARGS: usize = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]

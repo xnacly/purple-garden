@@ -3,24 +3,9 @@ use super::*;
 pub(super) unsafe fn tail<const B: bool>(
     vm: V,
     code: *const Packed,
-    _pc: usize,
-    op: Packed,
-) -> usize {
-    unsafe {
-        let vm = &mut *vm;
-        let func = op.u26();
-        if B {
-            vm.backtrace.push(func as usize);
-        }
-        next!(vm, code, func as usize)
-    }
-}
-
-pub(super) unsafe fn call<const B: bool>(
-    vm: V,
-    code: *const Packed,
     pc: usize,
     op: Packed,
+    regs: R,
 ) -> usize {
     unsafe {
         let vm = &mut *vm;
@@ -29,19 +14,18 @@ pub(super) unsafe fn call<const B: bool>(
             vm.backtrace.push(func as usize);
         }
 
-        let depth = vm.frame_depth;
-        if std::hint::unlikely(depth == vm.frames.len()) {
-            trap!(vm, Anomaly::StackOverflow { pc });
+        // The callee reuses the frame, its slots replace ours. Slots it doesn't need may stay
+        // reserved, Op::Ret drops them.
+        let (slots, _) = (*code.add(func as usize - 1)).u8u5();
+        if slots != 0 {
+            let floor = vm.frame.cast::<Value>().wrapping_sub(usize::from(slots));
+            trap_if!(
+                vm,
+                regs.wrapping_add(REGISTER_COUNT) > floor,
+                Anomaly::StackOverflow { pc }
+            );
+            vm.floor = floor;
         }
-
-        // SAFETY: depth < frames.len() checked above
-        *vm.frames.get_unchecked_mut(depth) = CallFrame {
-            return_to: pc,
-            #[cfg(debug_assertions)]
-            spilled_depth: (*vm.spilled).depth(),
-        };
-        vm.frame_depth = depth + 1;
-
-        next!(vm, code, func as usize)
+        next!(vm, regs, code, func as usize)
     }
 }

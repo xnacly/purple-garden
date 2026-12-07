@@ -53,7 +53,8 @@ pub struct Config {
     #[cfg_attr(feature = "cli", arg(long))]
     pub perf_map: bool,
 
-    /// Size of the vm call stack in MiB, exceeding it raises a stack overflow.
+    /// MiB of register windows, call frames and slots the vm runs on, exceeding it raises a
+    /// stack overflow.
     #[cfg_attr(feature = "cli", arg(long, default_value_t = DEFAULT_STACK_SIZE))]
     pub stack_size: usize,
 }

@@ -4,7 +4,7 @@ use crate::{
     op::{LookupTable, SwitchKind, SwitchTable, Tag, packed::Packed},
     string,
 };
-use purple_garden_allocators::{page::PageAlloc, stack::StackAlloc};
+use purple_garden_allocators::page::PageAlloc;
 use std::{
     alloc::{Allocator, Layout},
     mem::MaybeUninit,
@@ -12,20 +12,21 @@ use std::{
 
 mod alloc;
 mod config;
-mod handlers;
+pub(crate) mod handlers;
 
-pub use config::{VmConfig, frames_in};
+pub use config::VmConfig;
 
 type CollectFn<'vm> = fn(&mut Vm<'vm>);
 
-#[derive(Default, Debug, Clone, Copy)]
+/// Lies directly above its function's slots.
+#[derive(Debug, Clone, Copy)]
 pub struct CallFrame {
     pub return_to: usize,
-    /// Snapshot of [`Vm::spilled`].`len()` at call entry. Used by the debug
-    /// check on [`Op::Ret`](crate::op::Op::Ret) to catch bytecode that leaves the spill stack
-    /// unbalanced across a call.
-    #[cfg(debug_assertions)]
-    pub spilled_depth: usize,
+    pub prev: *mut CallFrame,
+    /// Base of register file, when a function is called in the virtual machine, this base is equiv
+    /// to r0, meaning the arguments to the call start at the base, this replaces the previously
+    /// used stack, meaning values which would be clobbered are now simply before self's base.
+    pub base: u32,
 }
 
 /// Source-location side table for a compiled program.
@@ -35,6 +36,8 @@ pub struct DebugInfo {
     /// node that produced the op at `pc`.
     pc_to_span: Box<[u32]>,
 }
+
+const _: () = assert!(size_of::<CallFrame>().is_multiple_of(size_of::<Value>()));
 
 impl DebugInfo {
     #[must_use]
@@ -50,8 +53,9 @@ impl DebugInfo {
     }
 }
 
-/// Bytes of spill stack [`Vm::run`] keeps on its own stack frame.
-pub const SPILL_STACK: usize = 256 << 10;
+/// Machine stack native code leaves at the bottom of the thread's stack for builtins and the trap
+/// path.
+pub const STACK_MARGIN: usize = 1 << 20;
 
 /// Where JIT code reads [`Vm::native_stack_limit`] from the vm pointer.
 pub const NATIVE_STACK_LIMIT_OFFSET: usize = std::mem::offset_of!(Vm, native_stack_limit);
@@ -59,17 +63,27 @@ pub const NATIVE_STACK_LIMIT_OFFSET: usize = std::mem::offset_of!(Vm, native_sta
 /// Where [`crate::enter_native`] and [`crate::jit_abort`] keep [`Vm::native_entry_rsp`].
 pub const NATIVE_ENTRY_RSP_OFFSET: usize = std::mem::offset_of!(Vm, native_entry_rsp);
 
-// Native code addresses register i at `[vm + 8 * i]`.
-const _: () = assert!(std::mem::offset_of!(Vm, r) == 0 && size_of::<Value>() == 8);
+/// Where [`crate::enter_native`] and native code read [`Vm::window`] from the vm pointer.
+pub const WINDOW_OFFSET: usize = std::mem::offset_of!(Vm, window);
+
+/// [`Vm::window`] while no [`Vm::run_in`] is active.
+const RESTING: isize = std::mem::offset_of!(Vm, r) as isize;
 
 #[repr(C)]
 #[derive(Debug)]
 pub struct Vm<'vm> {
+    /// The registers while no [`Vm::run_in`] is active, it copies them in and out.
     r: [Value; REGISTER_COUNT],
+    /// `r0` of the current register window as a byte offset from the vm, so [`Vm::r`] stays
+    /// reachable when the vm moves. The dispatch loop keeps the window itself, this one is
+    /// current wherever `&mut Vm` escapes the loop: in builtins and native code.
+    window: isize,
     pub pc: usize,
 
-    frames: Box<[CallFrame]>,
-    frame_depth: usize,
+    /// The frame of the running function, see [`CallFrame`].
+    frame: *mut CallFrame,
+    /// [`VmConfig::stack_size`] MiB [`Vm::run`] runs on, see [`Vm::run_in`].
+    stack: Box<[MaybeUninit<Value>]>,
 
     pub bytecode: Box<[Packed]>,
     pub globals: Box<[Value]>,
@@ -104,9 +118,11 @@ pub struct Vm<'vm> {
     pub none: Value,
 
     pub config: VmConfig,
-    /// The syscalls and spill stack of the running [`Vm::run`], only valid while it runs.
+    /// The syscalls of the running [`Vm::run_in`], only valid while it runs.
     syscalls: *const BuiltinFn,
-    spilled: *const StackAlloc<'static>,
+    /// Slot 0 of the current function, see [`Op::LoadSlot`](crate::op::Op::LoadSlot). Slots grow
+    /// down from the end of [`Vm::run_in`]'s stack towards the register windows growing up.
+    floor: *mut Value,
     /// Called when allocation wants to run a collection pass.
     collect_fn: CollectFn<'vm>,
 }
@@ -122,13 +138,6 @@ impl<'vm> Vm<'vm> {
     /// The GC takes its pages from `alloc`.
     #[must_use]
     pub fn new_in(config: VmConfig, alloc: impl Allocator + 'vm) -> Self {
-        // Zeroed pages come untouched from the OS, so only the depth a program
-        // reaches becomes resident. All zero is a valid, empty CallFrame.
-        let mut frames = unsafe {
-            Box::<[CallFrame]>::new_zeroed_slice(frames_in(config.stack_size).saturating_add(1))
-                .assume_init()
-        };
-        frames[0] = Self::root_frame();
         let collect = if config.no_gc {
             Self::collect_noop
         } else {
@@ -137,8 +146,11 @@ impl<'vm> Vm<'vm> {
 
         let mut vm = Self {
             r: [const { Value(0) }; REGISTER_COUNT],
-            frames,
-            frame_depth: 1,
+            window: RESTING,
+            frame: std::ptr::null_mut(),
+            stack: Box::new_uninit_slice(
+                config.stack_size.saturating_mul(crate::MIB) / size_of::<Value>(),
+            ),
             pc: 0,
             bytecode: Box::default(),
             globals: Box::default(),
@@ -154,46 +166,44 @@ impl<'vm> Vm<'vm> {
             none: Value::UNDEF,
             config,
             syscalls: std::ptr::null(),
-            spilled: std::ptr::null(),
+            floor: std::ptr::null_mut(),
             collect_fn: collect,
         };
         vm.none = vm.option_box(0, Value::UNDEF);
         vm
     }
 
-    fn root_frame() -> CallFrame {
-        // The VM enters a top-level function directly, so its trailing Op::Ret
-        // needs a frame to pop. Popping this synthetic frame lands on the
-        // trailing Op::Halt and drains any pending trap. `return_to` is a
-        // placeholder; `run` patches it once the bytecode length is known.
-        CallFrame {
-            return_to: usize::MAX,
-            #[cfg(debug_assertions)]
-            spilled_depth: 0,
-        }
-    }
-
     /// Prepare the VM for a new execution
     ///
-    /// [`Self::run`] consumes the synthetic root frame when the entered function returns. Call this
-    /// before every independent invocation; it also discards call state left behind by a trapped
-    /// run.
+    /// Call this before every independent invocation; it also discards call state left behind by
+    /// a trapped run.
     pub fn reset(&mut self) {
         // poison le well in debugging so we know whats going on
         #[cfg(debug_assertions)]
         self.r.fill(Value(0xDEAD_AFFE_DEAD_AFFE));
+        self.window = RESTING;
         self.pc = usize::MAX;
-        self.frames[0] = Self::root_frame();
-        self.frame_depth = 1;
         self.backtrace.clear();
         self.pending_trap = None;
-        // Room for builtins and the trap path once native code hits the limit.
-        const MARGIN: usize = 256 << 10;
         self.native_stack_limit =
-            purple_garden_shared::stack::thread_stack_low().map_or(0, |low| low + MARGIN);
+            purple_garden_shared::stack::thread_stack_low().map_or(0, |low| low + STACK_MARGIN);
     }
 
+    /// [`Vm::run_in`] on the vm's own [`VmConfig::stack_size`] MiB.
     pub fn run<const BACKTRACE: bool>(&mut self, syscalls: &[BuiltinFn]) -> Result<(), Anomaly> {
+        let mut stack = std::mem::take(&mut self.stack);
+        let result = self.run_in::<BACKTRACE>(syscalls, &mut stack);
+        self.stack = stack;
+        result
+    }
+
+    /// Run from [`Vm::pc`] on `stack`: register windows grow up from its start, call frames and
+    /// slots down from its end. All of them only live while this runs.
+    pub fn run_in<const BACKTRACE: bool>(
+        &mut self,
+        syscalls: &[BuiltinFn],
+        stack: &mut [MaybeUninit<Value>],
+    ) -> Result<(), Anomaly> {
         let Some(last) = self.bytecode.last() else {
             return Ok(());
         };
@@ -202,25 +212,72 @@ impl<'vm> Vm<'vm> {
             "bytecode must end in Op::Halt (bc::Cc::finalize emits it)"
         );
         let halt = self.bytecode.len() - 1;
-        // wrapping_sub covers bytecode that is only a Halt.
-        self.frames[0].return_to = halt.wrapping_sub(1);
-
-        // Spills only live while this loop runs, so they live on its stack.
-        let mut spill_stack = [MaybeUninit::<u8>::uninit(); SPILL_STACK];
-        let spilled = StackAlloc::new(&mut spill_stack);
-
         let pc = self.pc;
         if pc > halt {
             return Ok(());
         }
 
+        // Registers above the ones a function wrote are read by the debug check in Op::Sys
+        #[cfg(debug_assertions)]
+        stack.fill(MaybeUninit::new(Value(0xAFAF_AFAF_AFAF_AFAF)));
+        let len = stack.len();
+        let regs = stack.as_mut_ptr().cast::<Value>();
+        let slots = pc
+            .checked_sub(1)
+            .map(|at| self.bytecode[at])
+            .filter(|header| header.tag() == Tag::Meta)
+            .map_or(0, |header| usize::from(header.u8u5().0));
+        if len < REGISTER_COUNT + size_of::<CallFrame>() / size_of::<Value>() + slots {
+            return Err(Anomaly::StackOverflow { pc });
+        }
+        // SAFETY: checked above
+        let root = unsafe { regs.add(len).cast::<CallFrame>().sub(1) };
+        // The entry function is entered directly, its trailing Op::Ret returns through this frame
+        // to the trailing Op::Halt and drains any pending trap. wrapping_sub covers bytecode that
+        // is only a Halt.
+        // SAFETY: see above
+        unsafe {
+            root.write(CallFrame {
+                return_to: halt.wrapping_sub(1),
+                prev: std::ptr::null_mut(),
+                base: 0,
+            });
+        }
+        self.frame = root;
+        self.floor = root.cast::<Value>().wrapping_sub(slots);
+
+        // SAFETY: see above
+        unsafe { regs.copy_from_nonoverlapping(self.r.as_ptr(), REGISTER_COUNT) };
         self.syscalls = syscalls.as_ptr();
-        self.spilled = (&raw const spilled).cast();
+        self.set_window(regs);
         let code = self.bytecode.as_ptr();
         // SAFETY: bc ends in Halt and only jumps within bytecode, the handlers uphold the rest
-        self.pc = unsafe { handlers::enter::<BACKTRACE>((self as *mut Self).cast(), code, pc)? };
+        let pc =
+            unsafe { handlers::enter::<BACKTRACE>((self as *mut Self).cast(), regs, code, pc) };
+        // SAFETY: the root window is back at regs once the entry function returned or trapped
+        unsafe {
+            self.r
+                .as_mut_ptr()
+                .copy_from_nonoverlapping(regs, REGISTER_COUNT)
+        };
+        self.window = RESTING;
+        self.pc = pc?;
 
         Ok(())
+    }
+
+    /// Point [`Vm::window`] at `regs`.
+    #[inline(always)]
+    pub(crate) fn set_window(&mut self, regs: *mut Value) {
+        let vm = (self as *mut Self).expose_provenance();
+        self.window = regs.expose_provenance().wrapping_sub(vm) as isize;
+    }
+
+    /// `r0` of the current register window, see [`Vm::window`].
+    #[inline(always)]
+    fn window(&self) -> *mut Value {
+        let vm = (self as *const Self).expose_provenance();
+        std::ptr::with_exposed_provenance_mut(vm.wrapping_add_signed(self.window))
     }
 
     /// Record a trap for a jit helper to leave native code with through `jit_abort`, read back once
@@ -235,7 +292,7 @@ impl<'vm> Vm<'vm> {
         self.pending_trap.take()
     }
 
-    /// access register [idx] by indexing [`vm::r`]
+    /// access register `idx` of the current window
     ///
     /// # Safety
     ///
@@ -244,10 +301,10 @@ impl<'vm> Vm<'vm> {
     #[must_use]
     pub unsafe fn r(&self, idx: usize) -> &Value {
         // SAFETY: caller upholds # Safety
-        unsafe { &*self.r.as_ptr().add(idx) }
+        unsafe { &*self.window().add(idx) }
     }
 
-    /// access register [idx] mutably by indexing [`vm::r`]
+    /// access register `idx` of the current window mutably
     ///
     /// # Safety
     ///
@@ -255,7 +312,7 @@ impl<'vm> Vm<'vm> {
     #[inline(always)]
     pub unsafe fn r_mut(&mut self, idx: usize) -> &mut Value {
         // SAFETY: caller upholds # Safety
-        unsafe { &mut *self.r.as_mut_ptr().add(idx) }
+        unsafe { &mut *self.window().add(idx) }
     }
 }
 
@@ -298,7 +355,11 @@ mod ops {
     #[test]
     fn prepare_run_reinstalls_root_frame_after_return() {
         let mut vm = Vm::new(VmConfig::default());
-        vm.bytecode = packed([Op::LoadI { dst: 0, value: 42 }, Op::Ret, Op::Halt]);
+        vm.bytecode = packed([
+            Op::LoadI { dst: 0, value: 42 },
+            Op::Ret { src: 0 },
+            Op::Halt,
+        ]);
 
         vm.reset();
         vm.pc = 0;
@@ -324,7 +385,7 @@ mod ops {
                 lhs: 0,
                 rhs: 1,
             },
-            Op::Ret,
+            Op::Ret { src: 0 },
             Op::Halt,
         ]);
 
@@ -609,15 +670,9 @@ mod ops {
                 lhs: 0,
                 rhs: 1,
             },
-            Op::IGt {
-                dst: 4,
-                lhs: 0,
-                rhs: 1,
-            },
         ]);
         assert!(!vm.r[2].as_bool());
         assert!(vm.r[3].as_bool());
-        assert!(!vm.r[4].as_bool());
     }
 
     #[test]
@@ -775,87 +830,27 @@ mod ops {
         assert_eq!(vm.r[1].as_int(), 2);
     }
 
+    /// The callee's slots sit above the caller's, Ret drops them again.
     #[test]
-    fn jmpt_jumps_when_cond_is_true() {
-        let vm = run(vec![
-            Op::LoadI { dst: 0, value: 1 }, // truthy
-            Op::JmpT { cond: 0, target: 3 },
-            Op::LoadI { dst: 1, value: 999 }, // skipped
-            Op::LoadI { dst: 2, value: 7 },
-        ]);
-        assert_eq!(vm.r[1].as_int(), 0);
-        assert_eq!(vm.r[2].as_int(), 7);
-    }
-
-    #[test]
-    fn jmpt_falls_through_when_cond_is_false() {
-        let vm = run(vec![
-            Op::LoadI { dst: 0, value: 0 },
-            Op::JmpT { cond: 0, target: 3 },
-            Op::LoadI { dst: 1, value: 11 },
-            Op::LoadI { dst: 2, value: 22 },
-        ]);
-        assert_eq!(vm.r[1].as_int(), 11);
-        assert_eq!(vm.r[2].as_int(), 22);
-    }
-
-    #[test]
-    fn push_pop_roundtrip() {
-        let vm = run(vec![
+    fn call_reserves_callee_slots() {
+        let mut vm = Vm::new(VmConfig::default());
+        vm.bytecode = packed([
+            Op::Meta { slots: 1, argc: 0 },
             Op::LoadI { dst: 0, value: 10 },
-            Op::LoadI { dst: 1, value: 20 },
-            Op::Push { src: 0 },
-            Op::Push { src: 1 },
-            Op::LoadI { dst: 0, value: 0 },
-            Op::LoadI { dst: 1, value: 0 },
-            Op::Pop { dst: 1 },
-            Op::Pop { dst: 0 },
-        ]);
-        assert_eq!(vm.r[0].as_int(), 10);
-        assert_eq!(vm.r[1].as_int(), 20);
-    }
-
-    #[test]
-    fn packed_push_pop_roundtrip() {
-        let vm = run(vec![
-            Op::LoadI { dst: 0, value: 10 },
-            Op::LoadI { dst: 1, value: 20 },
-            Op::LoadI { dst: 2, value: 30 },
-            Op::LoadI { dst: 3, value: 40 },
-            Op::LoadI { dst: 4, value: 50 },
-            Op::Push3 { a: 0, b: 1, c: 2 },
-            Op::Push2 { a: 3, b: 4 },
-            Op::LoadI { dst: 0, value: 0 },
-            Op::LoadI { dst: 1, value: 0 },
-            Op::LoadI { dst: 2, value: 0 },
-            Op::LoadI { dst: 3, value: 0 },
-            Op::LoadI { dst: 4, value: 0 },
-            Op::Pop3 { a: 4, b: 3, c: 2 },
-            Op::Pop2 { a: 1, b: 0 },
-        ]);
-        assert_eq!(vm.r[0].as_int(), 10);
-        assert_eq!(vm.r[1].as_int(), 20);
-        assert_eq!(vm.r[2].as_int(), 30);
-        assert_eq!(vm.r[3].as_int(), 40);
-        assert_eq!(vm.r[4].as_int(), 50);
-    }
-
-    /// A slot counts from the top of the spill stack: a push on top of it moves it one further down.
-    #[test]
-    fn slots_count_from_the_top() {
-        let vm = run(vec![
-            Op::LoadI { dst: 0, value: 10 },
-            Op::LoadI { dst: 1, value: 20 },
-            Op::Push2 { a: 0, b: 0 },
-            Op::StoreSlot { slot: 1, src: 1 },
             Op::StoreSlot { slot: 0, src: 0 },
-            Op::Push { src: 0 },
-            Op::LoadSlot { dst: 2, slot: 2 },
-            Op::LoadSlot { dst: 3, slot: 1 },
-            Op::Pop3 { a: 4, b: 4, c: 4 },
+            Op::Call { func: 7, base: 0 },
+            Op::LoadSlot { dst: 1, slot: 0 },
+            Op::Ret { src: 0 },
+            Op::Meta { slots: 1, argc: 0 },
+            Op::LoadI { dst: 0, value: 99 },
+            Op::StoreSlot { slot: 0, src: 0 },
+            Op::Ret { src: 0 },
+            Op::Halt,
         ]);
-        assert_eq!(vm.r[2].as_int(), 20);
-        assert_eq!(vm.r[3].as_int(), 10);
+        vm.pc = 1;
+        vm.run::<false>(&[]).unwrap();
+        assert_eq!(vm.r[0].as_int(), 99);
+        assert_eq!(vm.r[1].as_int(), 10);
     }
 
     #[test]
@@ -879,20 +874,67 @@ mod ops {
         assert!(!vm.r[6].as_bool());
     }
 
+    /// `!(a < b)` is not `a >= b`: NaN compares false, so the negated jump is taken.
+    #[test]
+    fn double_not_less_jumps_on_nan() {
+        let mut vm = Vm::new(VmConfig::default());
+        vm.globals = Box::new([Value::from(f64::NAN), Value::from(1.0_f64)]);
+        vm.bytecode = packed([
+            Op::LoadG { dst: 0, idx: 0 },
+            Op::LoadG { dst: 1, idx: 1 },
+            Op::LoadI { dst: 2, value: 0 },
+            Op::JmpDNLt {
+                lhs: 0,
+                rhs: 1,
+                target: 5,
+            },
+            Op::LoadI { dst: 2, value: 1 },
+            Op::Halt,
+        ]);
+        vm.run::<false>(&[]).unwrap();
+        assert_eq!(vm.r[2].as_int(), 0);
+    }
+
     #[test]
     fn call_ret_roundtrip() {
         // Callee at pc=4 sets r1 = 7, returns. Caller calls it, then writes r2 = 99.
         let vm = run(vec![
-            Op::Call { func: 4 },
+            Op::Call { func: 4, base: 0 },
             Op::LoadI { dst: 2, value: 99 },
             Op::Jmp { target: 6 }, // skip over callee
-            Op::Nop,               // padding so pc=4 is the callee
+            Op::Meta { slots: 0, argc: 0 },
             Op::LoadI { dst: 1, value: 7 },
-            Op::Ret,
+            Op::Ret { src: 0 },
             Op::Nop, // jump landing
         ]);
         assert_eq!(vm.r[1].as_int(), 7);
         assert_eq!(vm.r[2].as_int(), 99);
+    }
+
+    #[test]
+    fn call_window_at_base() {
+        let vm = run(vec![
+            Op::LoadI { dst: 0, value: 7 },
+            Op::LoadI { dst: 1, value: 5 },
+            Op::Call { func: 6, base: 1 },
+            Op::IAdd {
+                dst: 2,
+                lhs: 0,
+                rhs: 1,
+            },
+            Op::Jmp { target: 8 },
+            Op::Meta { slots: 0, argc: 0 },
+            Op::IAddI {
+                dst: 1,
+                lhs: 0,
+                imm: 1,
+            },
+            Op::Ret { src: 1 },
+            Op::Nop,
+        ]);
+        assert_eq!(vm.r[0].as_int(), 7);
+        assert_eq!(vm.r[1].as_int(), 6);
+        assert_eq!(vm.r[2].as_int(), 13);
     }
 
     #[test]

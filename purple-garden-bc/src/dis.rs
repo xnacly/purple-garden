@@ -164,12 +164,13 @@ impl<'dis, S: std::alloc::Allocator + Clone, A: std::alloc::Allocator + Clone>
         for instr in self.bc {
             let targets = match instr {
                 Op::Jmp { target }
-                | Op::JmpT { target, .. }
                 | Op::JmpF { target, .. }
-                | Op::JmpEqI { target, .. }
                 | Op::JmpNeI { target, .. }
-                | Op::JmpSEq { target, .. }
-                | Op::JmpSNe { target, .. } => std::slice::from_ref(target),
+                | Op::JmpSNe { target, .. }
+                | Op::JmpILt { target, .. }
+                | Op::JmpIGe { target, .. }
+                | Op::JmpDNLt { target, .. }
+                | Op::JmpDNLe { target, .. } => std::slice::from_ref(target),
                 Op::Switch { table, .. } => &self.switch_tables[*table as usize].targets[..],
                 _ => continue,
             };
@@ -235,7 +236,6 @@ impl<'dis, S: std::alloc::Allocator + Clone, A: std::alloc::Allocator + Clone>
                 Op::IAdd { dst, lhs, rhs } => format!("iadd r{dst}, r{lhs}, r{rhs}"),
                 Op::IAddI { dst, lhs, imm } => format!("iadd_imm r{dst}, r{lhs}, #{imm}"),
                 Op::ISub { dst, lhs, rhs } => format!("isub r{dst}, r{lhs}, r{rhs}"),
-                Op::ISubI { dst, lhs, imm } => format!("isub_imm r{dst}, r{lhs}, #{imm}"),
                 Op::IMul { dst, lhs, rhs } => format!("imul r{dst}, r{lhs}, r{rhs}"),
                 Op::IMulI { dst, lhs, imm } => format!("imul_imm r{dst}, r{lhs}, #{imm}"),
                 Op::IDiv { dst, lhs, rhs } => format!("idiv r{dst}, r{lhs}, r{rhs}"),
@@ -248,7 +248,6 @@ impl<'dis, S: std::alloc::Allocator + Clone, A: std::alloc::Allocator + Clone>
                 Op::IEqI { dst, lhs, imm } => format!("ieq_imm r{dst}, r{lhs}, #{imm}"),
                 Op::ILt { dst, lhs, rhs } => format!("ilt r{dst}, r{lhs}, r{rhs}"),
                 Op::ILtI { dst, lhs, imm } => format!("ilt_imm r{dst}, r{lhs}, #{imm}"),
-                Op::IGt { dst, lhs, rhs } => format!("igt r{dst}, r{lhs}, r{rhs}"),
                 Op::IGtI { dst, lhs, imm } => format!("igt_imm r{dst}, r{lhs}, #{imm}"),
                 Op::DAdd { dst, lhs, rhs } => format!("dadd r{dst}, r{lhs}, r{rhs}"),
                 Op::DSub { dst, lhs, rhs } => format!("dsub r{dst}, r{lhs}, r{rhs}"),
@@ -256,8 +255,6 @@ impl<'dis, S: std::alloc::Allocator + Clone, A: std::alloc::Allocator + Clone>
                 Op::DDiv { dst, lhs, rhs } => format!("ddiv r{dst}, r{lhs}, r{rhs}"),
                 Op::DLt { dst, lhs, rhs } => format!("dlt r{dst}, r{lhs}, r{rhs}"),
                 Op::DLe { dst, lhs, rhs } => format!("dle r{dst}, r{lhs}, r{rhs}"),
-                Op::DGe { dst, lhs, rhs } => format!("dge r{dst}, r{lhs}, r{rhs}"),
-                Op::DGt { dst, lhs, rhs } => format!("dgt r{dst}, r{lhs}, r{rhs}"),
                 Op::SEq { dst, lhs, rhs } => format!("seq r{dst}, r{lhs}, r{rhs}"),
                 Op::Mov { dst, src } => format!("mov r{dst}, r{src}"),
                 Op::LoadI { dst, value } => format!("load_imm r{dst}, #{value}"),
@@ -271,29 +268,37 @@ impl<'dis, S: std::alloc::Allocator + Clone, A: std::alloc::Allocator + Clone>
                         funcs_by_pc.get(func).unwrap().name()
                     )
                 }
-                Op::JmpT { cond, target } => format!(
-                    "jmpt r{cond}, {target:04x} <{}>",
-                    target_label(*target, cur_func)
+                Op::TailWin { func, base } => format!(
+                    "tail_win {func:04x} <{}>, base r{base}",
+                    funcs_by_pc.get(func).unwrap().name()
                 ),
                 Op::Assert { cond, check } => format!("assert r{cond}, {check:?}"),
                 Op::JmpF { cond, target } => format!(
                     "jmpf r{cond}, {target:04x} <{}>",
                     target_label(*target, cur_func)
                 ),
-                Op::JmpEqI { lhs, imm, target } => format!(
-                    "jmpeq_imm r{lhs}, #{imm}, {target:04x} <{}>",
-                    target_label(*target, cur_func)
-                ),
                 Op::JmpNeI { lhs, imm, target } => format!(
                     "jmpne_imm r{lhs}, #{imm}, {target:04x} <{}>",
                     target_label(*target, cur_func)
                 ),
-                Op::JmpSEq { lhs, rhs, target } => format!(
-                    "jmpseq r{lhs}, r{rhs}, {target:04x} <{}>",
-                    target_label(*target, cur_func)
-                ),
                 Op::JmpSNe { lhs, rhs, target } => format!(
                     "jmpsne r{lhs}, r{rhs}, {target:04x} <{}>",
+                    target_label(*target, cur_func)
+                ),
+                Op::JmpILt { lhs, rhs, target } => format!(
+                    "jmpilt r{lhs}, r{rhs}, {target:04x} <{}>",
+                    target_label(*target, cur_func)
+                ),
+                Op::JmpIGe { lhs, rhs, target } => format!(
+                    "jmpige r{lhs}, r{rhs}, {target:04x} <{}>",
+                    target_label(*target, cur_func)
+                ),
+                Op::JmpDNLt { lhs, rhs, target } => format!(
+                    "jmpdnlt r{lhs}, r{rhs}, {target:04x} <{}>",
+                    target_label(*target, cur_func)
+                ),
+                Op::JmpDNLe { lhs, rhs, target } => format!(
+                    "jmpdnle r{lhs}, r{rhs}, {target:04x} <{}>",
                     target_label(*target, cur_func)
                 ),
                 Op::Lookup {
@@ -321,28 +326,22 @@ impl<'dis, S: std::alloc::Allocator + Clone, A: std::alloc::Allocator + Clone>
                     },
                     self.switch_tables[*table as usize].targets.len()
                 ),
-                Op::Call { func } => format!(
-                    "call {func:04x} <{}>",
+                Op::Call { func, base } => format!(
+                    "call {func:04x} <{}>, base r{base}",
                     funcs_by_pc.get(func).unwrap().name()
                 ),
-                Op::Native { idx, .. } => format!(
-                    "native {idx} <{}>",
+                Op::Native { idx, base, .. } => format!(
+                    "native {idx} <{}>, base r{base}",
                     native_names.get(idx).map_or("???", String::as_str),
                 ),
-                Op::Sys { idx, .. } => format!(
-                    "sys {idx} <{}>",
+                Op::Sys { idx, base, .. } => format!(
+                    "sys {idx} <{}>, base r{base}",
                     native_names
                         .get(idx)
                         .map(String::as_str)
                         .or_else(|| std_mapping.get(&std_fns[*idx as usize]).map(String::as_str))
                         .unwrap_or("???"),
                 ),
-                Op::Push { src } => format!("push r{src}"),
-                Op::Push2 { a, b } => format!("push2 r{a}, r{b}"),
-                Op::Push3 { a, b, c } => format!("push3 r{a}, r{b}, r{c}"),
-                Op::Pop { dst } => format!("pop r{dst}"),
-                Op::Pop2 { a, b } => format!("pop2 r{a}, r{b}"),
-                Op::Pop3 { a, b, c } => format!("pop3 r{a}, r{b}, r{c}"),
                 Op::StoreSlot { slot, src } => format!("store_slot s{slot}, r{src}"),
                 Op::LoadSlot { dst, slot } => format!("load_slot r{dst}, s{slot}"),
                 Op::Alloc {
@@ -366,7 +365,7 @@ impl<'dis, S: std::alloc::Allocator + Clone, A: std::alloc::Allocator + Clone>
                     idx,
                     stride,
                 } => format!("idx r{dst}, r{target}, r{idx}, #{stride}"),
-                Op::Ret => "ret".into(),
+                Op::Ret { src } => format!("ret r{src}"),
                 Op::Halt => "halt".into(),
                 Op::CastToBool { dst, src } => {
                     format!("cast_to_bool r{dst}, r{src}")
@@ -378,6 +377,7 @@ impl<'dis, S: std::alloc::Allocator + Clone, A: std::alloc::Allocator + Clone>
                     format!("cast_to_double r{dst}, r{src}")
                 }
                 Op::Nop => "nop".into(),
+                Op::Meta { slots, argc } => format!("meta slots={slots} argc={argc}"),
             }
         };
 
@@ -400,7 +400,10 @@ impl<'dis, S: std::alloc::Allocator + Clone, A: std::alloc::Allocator + Clone>
         let mut func_def_line = None;
         for (pc, instr) in rendered.iter().enumerate() {
             let is_entry = funcs_by_pc.contains_key(&(pc as u32));
-            if let Some(func) = funcs_by_pc.get(&(pc as u32)) {
+            // A function starts at its Op::Meta, calls target the op after it
+            if let Op::Meta { .. } = self.bc[pc]
+                && let Some(func) = funcs_by_pc.get(&(pc as u32 + 1))
+            {
                 println!(
                     "\n{:08x} {}:",
                     pc,
