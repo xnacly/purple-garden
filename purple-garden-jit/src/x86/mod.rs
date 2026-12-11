@@ -1252,6 +1252,11 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
                 // so we move the bits in the GPR scratch.
                 let dst = self.def(dst);
                 let dst = self.xmm(dst);
+                // only +0.0, -0.0 has the sign bit set
+                if *bits == 0 {
+                    self.emit(Insn::Zeroxmm { dst });
+                    return;
+                }
                 self.emit(Insn::MovAbs {
                     dst: GPR_SCRATCH,
                     imm: *bits,
