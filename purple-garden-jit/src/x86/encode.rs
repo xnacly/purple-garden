@@ -205,6 +205,16 @@ pub enum Insn {
         dst: Reg,
         src: Reg,
     },
+    /// `movzx r{dst}d, r{dst}b`: zero extends the low byte into all 64 bits, how a setcc into a
+    /// register that couldn't be zeroed before the compare becomes 0 or 1.
+    Movzx8 {
+        dst: Reg,
+    },
+    /// `xor r{dst}d, r{dst}d`: zeroes all 64 bits without reading dst, two bytes shorter than
+    /// the 64-bit form for the low registers. Unlike `mov dst, 0` it clobbers the flags.
+    Zero {
+        dst: Reg,
+    },
     /// `not r{reg}`
     Not {
         reg: Reg,
@@ -514,6 +524,20 @@ impl Insn {
             Insn::And { dst, src } => reg_reg(code, 0x21, src.0, dst.0),
             Insn::Or { dst, src } => reg_reg(code, 0x09, src.0, dst.0),
             Insn::Xor { dst, src } => reg_reg(code, 0x31, src.0, dst.0),
+            // 0F B6 /r = `movzx r32, r/m8`, the byte register needs a REX like in [`setcc`].
+            Insn::Movzx8 { dst } => {
+                if dst.0 >= 4 {
+                    code.push(0x40 | (u8::from(dst.0 >= 8) * 0b101));
+                }
+                code.extend_from_slice(&[0x0f, 0xb6, modrm(dst.0, dst.0)]);
+            }
+            // 0x31 /r = `xor r/m32, r32`, a REX only for r8d..r15d.
+            Insn::Zero { dst } => {
+                if dst.0 >= 8 {
+                    code.push(0x45);
+                }
+                code.extend_from_slice(&[0x31, modrm(dst.0, dst.0)]);
+            }
             Insn::Not { reg } => {
                 code.push(rex(0, reg.0));
                 code.extend_from_slice(&[0xf7, modrm(2, reg.0)]);
@@ -1579,7 +1603,7 @@ mod tests {
     /// The bit op encodings, bytes as objdump decodes them.
     fn bit_encodings() {
         use super::{R8, R9, R10, RCX, RDI, RDX, RSI};
-        let cases: [(Insn, &[u8]); 8] = [
+        let cases: [(Insn, &[u8]); 13] = [
             (
                 Insn::Shlx {
                     dst: RDI,
@@ -1605,6 +1629,11 @@ mod tests {
                 &[0xc4, 0x42, 0xab, 0xf7, 0xc9],
             ), // shrx r9,r9,r10
             (Insn::Xor { dst: R8, src: R9 }, &[0x4d, 0x31, 0xc8]), // xor r8,r9
+            (Insn::Zero { dst: RCX }, &[0x31, 0xc9]),              // xor ecx,ecx
+            (Insn::Zero { dst: R9 }, &[0x45, 0x31, 0xc9]),         // xor r9d,r9d
+            (Insn::Movzx8 { dst: RCX }, &[0x0f, 0xb6, 0xc9]),      // movzx ecx,cl
+            (Insn::Movzx8 { dst: RSI }, &[0x40, 0x0f, 0xb6, 0xf6]), // movzx esi,sil
+            (Insn::Movzx8 { dst: R8 }, &[0x45, 0x0f, 0xb6, 0xc0]), // movzx r8d,r8b
             (Insn::Not { reg: R9 }, &[0x49, 0xf7, 0xd1]),          // not r9
             (
                 Insn::Popcnt { dst: RSI, src: RSI },

@@ -1335,22 +1335,35 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
                         });
                     }
                     BinOp::IEq => {
+                        // sete only writes the low byte. xor clobbers the flags, so it goes
+                        // before the compare unless that reads dst, then movzx after the sete.
+                        let early = dst != lhs;
+                        if early {
+                            self.emit(Insn::Zero { dst });
+                        }
                         if imm == 0 {
                             self.emit(Insn::Test { lhs, rhs: lhs });
                         } else {
                             self.emit(Insn::CmpImm { reg: lhs, imm });
                         }
-                        // mov leaves the flags alone; sete only writes the low byte.
-                        self.emit(Insn::MovImm { dst, imm: 0 });
                         self.emit(Insn::Sete { dst });
+                        if !early {
+                            self.emit(Insn::Movzx8 { dst });
+                        }
                     }
                     BinOp::ILt | BinOp::IGt => {
+                        let early = dst != lhs;
+                        if early {
+                            self.emit(Insn::Zero { dst });
+                        }
                         self.emit(Insn::CmpImm { reg: lhs, imm });
-                        self.emit(Insn::MovImm { dst, imm: 0 });
                         self.emit(match op {
                             BinOp::ILt => Insn::Setl { dst },
                             _ => Insn::Setg { dst },
                         });
+                        if !early {
+                            self.emit(Insn::Movzx8 { dst });
+                        }
                     }
                     BinOp::IMul => {
                         self.emit(Insn::ImulImm { dst, src: lhs, imm });
@@ -1463,8 +1476,8 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
                 } else {
                     (lhs, rhs)
                 };
+                self.emit(Insn::Zero { dst });
                 self.emit(Insn::Ucomisd { lhs, rhs });
-                self.emit(Insn::MovImm { dst, imm: 0 });
                 self.emit(match op {
                     BinOp::DLt | BinOp::DGt => Insn::Seta { dst },
                     _ => Insn::Setae { dst },
@@ -1529,8 +1542,11 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
                     | BinOp::IGe => {
                         let dst = self.def(dst);
                         let dst = self.gpr(dst);
+                        let early = dst != lhs && dst != rhs;
+                        if early {
+                            self.emit(Insn::Zero { dst });
+                        }
                         self.emit(Insn::Cmp { lhs, rhs });
-                        self.emit(Insn::MovImm { dst, imm: 0 });
                         self.emit(match op {
                             BinOp::ILt => Insn::Setl { dst },
                             BinOp::ILe => Insn::Setle { dst },
@@ -1538,6 +1554,9 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
                             BinOp::IGe => Insn::Setge { dst },
                             _ => Insn::Sete { dst },
                         });
+                        if !early {
+                            self.emit(Insn::Movzx8 { dst });
+                        }
                     }
                     BinOp::IDiv | BinOp::IMod => {
                         // A register divisor can't be checked at compile time.
@@ -1612,9 +1631,15 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
                     (Int, Bool) => {
                         let src = self.gpr(src);
                         let dst = self.gpr(to);
+                        let early = dst != src;
+                        if early {
+                            self.emit(Insn::Zero { dst });
+                        }
                         self.emit(Insn::Test { lhs: src, rhs: src });
-                        self.emit(Insn::MovImm { dst, imm: 0 });
                         self.emit(Insn::Setne { dst });
+                        if !early {
+                            self.emit(Insn::Movzx8 { dst });
+                        }
                     }
                     // Bool and Int share the same representation.
                     (Bool, Int) => {
