@@ -1,0 +1,745 @@
+{
+  "sha": "4d93535",
+  "date": "2026-12-11T13:55:16+01:00",
+  "run_unix": 1796994213,
+  "ref": "master",
+  "runner": "linux x86_64",
+  "runs": 10,
+  "warmup": 3,
+  "runtimes": {
+    "bun": "1.4.5",
+    "bun-nojit": "1.4.5",
+    "garden": "purple-garden version 0.1.0 by xnacly and contributors",
+    "garden-nojit": "purple-garden version 0.1.0 by xnacly and contributors",
+    "luajit": "LuaJIT 2.1.1761786044 -- Copyright (C) 2005-2025 Mike Pall. https://luajit.org/",
+    "luajit-nojit": "LuaJIT 2.1.1761786044 -- Copyright (C) 2005-2025 Mike Pall. https://luajit.org/"
+  },
+  "results": [
+    {
+      "workload": "ackermann",
+      "runtime": "garden",
+      "time_ms": {
+        "mean": 19.9635432,
+        "min": 19.857751,
+        "stddev": 0.08465436371216244
+      },
+      "cpu_ms": 19.7964,
+      "memory_mb": 4.0703125
+    },
+    {
+      "workload": "ackermann",
+      "runtime": "garden-nojit",
+      "time_ms": {
+        "mean": 95.1861074,
+        "min": 91.96960999999999,
+        "stddev": 5.562583813395001
+      },
+      "cpu_ms": 94.9374,
+      "memory_mb": 4.046875
+    },
+    {
+      "workload": "ackermann",
+      "runtime": "bun",
+      "time_ms": {
+        "mean": 48.14550190000001,
+        "min": 46.230515,
+        "stddev": 2.8570842525209152
+      },
+      "cpu_ms": 50.941900000000004,
+      "memory_mb": 37.0390625
+    },
+    {
+      "workload": "ackermann",
+      "runtime": "bun-nojit",
+      "time_ms": {
+        "mean": 332.9290114,
+        "min": 329.003195,
+        "stddev": 5.419689631200903
+      },
+      "cpu_ms": 332.4107,
+      "memory_mb": 31.6640625
+    },
+    {
+      "workload": "ackermann",
+      "runtime": "luajit",
+      "time_ms": {
+        "mean": 43.3944254,
+        "min": 43.157642,
+        "stddev": 0.1301073503971918
+      },
+      "cpu_ms": 43.1866,
+      "memory_mb": 2.6640625
+    },
+    {
+      "workload": "ackermann",
+      "runtime": "luajit-nojit",
+      "time_ms": {
+        "mean": 168.4117366,
+        "min": 168.177985,
+        "stddev": 0.16264427916584526
+      },
+      "cpu_ms": 168.1773,
+      "memory_mb": 2.65625
+    },
+    {
+      "workload": "collatz",
+      "runtime": "garden",
+      "time_ms": {
+        "mean": 7.586999199999999,
+        "min": 7.497457000000001,
+        "stddev": 0.06739375359416555
+      },
+      "cpu_ms": 7.466599999999999,
+      "memory_mb": 4.07421875
+    },
+    {
+      "workload": "collatz",
+      "runtime": "garden-nojit",
+      "time_ms": {
+        "mean": 33.560773600000005,
+        "min": 33.312316,
+        "stddev": 0.23247802689869712
+      },
+      "cpu_ms": 33.398599999999995,
+      "memory_mb": 3.8984375
+    },
+    {
+      "workload": "collatz",
+      "runtime": "bun",
+      "time_ms": {
+        "mean": 20.184371900000002,
+        "min": 18.685408,
+        "stddev": 0.9821672015171857
+      },
+      "cpu_ms": 25.5326,
+      "memory_mb": 36.29296875
+    },
+    {
+      "workload": "collatz",
+      "runtime": "bun-nojit",
+      "time_ms": {
+        "mean": 79.2819243,
+        "min": 76.449807,
+        "stddev": 4.2813914538709135
+      },
+      "cpu_ms": 78.62270000000001,
+      "memory_mb": 31.08203125
+    },
+    {
+      "workload": "collatz",
+      "runtime": "luajit",
+      "time_ms": {
+        "mean": 16.190189,
+        "min": 16.062072,
+        "stddev": 0.0618610504095899
+      },
+      "cpu_ms": 16.068299999999997,
+      "memory_mb": 2.65625
+    },
+    {
+      "workload": "collatz",
+      "runtime": "luajit-nojit",
+      "time_ms": {
+        "mean": 45.393068500000005,
+        "min": 45.167513,
+        "stddev": 0.1876956030759795
+      },
+      "cpu_ms": 45.1872,
+      "memory_mb": 2.65625
+    },
+    {
+      "workload": "fib",
+      "runtime": "garden",
+      "time_ms": {
+        "mean": 80.00774070000003,
+        "min": 79.88766199999999,
+        "stddev": 0.10322882480312405
+      },
+      "cpu_ms": 79.7647,
+      "memory_mb": 3.93359375
+    },
+    {
+      "workload": "fib",
+      "runtime": "garden-nojit",
+      "time_ms": {
+        "mean": 282.47778439999996,
+        "min": 273.417635,
+        "stddev": 16.136591891534
+      },
+      "cpu_ms": 282.21169999999995,
+      "memory_mb": 3.921875
+    },
+    {
+      "workload": "fib",
+      "runtime": "bun",
+      "time_ms": {
+        "mean": 87.3507134,
+        "min": 84.82218000000002,
+        "stddev": 3.4107477898852245
+      },
+      "cpu_ms": 89.6865,
+      "memory_mb": 36.5703125
+    },
+    {
+      "workload": "fib",
+      "runtime": "bun-nojit",
+      "time_ms": {
+        "mean": 905.3416608,
+        "min": 900.456808,
+        "stddev": 6.43903261939036
+      },
+      "cpu_ms": 904.3161,
+      "memory_mb": 31.2265625
+    },
+    {
+      "workload": "fib",
+      "runtime": "luajit",
+      "time_ms": {
+        "mean": 119.56646760000004,
+        "min": 118.983482,
+        "stddev": 0.5709121757513639
+      },
+      "cpu_ms": 119.33149999999998,
+      "memory_mb": 2.65625
+    },
+    {
+      "workload": "fib",
+      "runtime": "luajit-nojit",
+      "time_ms": {
+        "mean": 494.58708930000006,
+        "min": 491.766364,
+        "stddev": 3.399293121741281
+      },
+      "cpu_ms": 494.3207999999999,
+      "memory_mb": 2.65625
+    },
+    {
+      "workload": "gcd_sum",
+      "runtime": "garden",
+      "time_ms": {
+        "mean": 29.130013500000004,
+        "min": 29.059165,
+        "stddev": 0.05288264253199433
+      },
+      "cpu_ms": 28.967899999999997,
+      "memory_mb": 4.15625
+    },
+    {
+      "workload": "gcd_sum",
+      "runtime": "garden-nojit",
+      "time_ms": {
+        "mean": 61.6547505,
+        "min": 61.117532000000004,
+        "stddev": 0.3563615538950589
+      },
+      "cpu_ms": 61.426700000000004,
+      "memory_mb": 4.0625
+    },
+    {
+      "workload": "gcd_sum",
+      "runtime": "bun",
+      "time_ms": {
+        "mean": 33.210066399999995,
+        "min": 31.497281,
+        "stddev": 1.1427046809122259
+      },
+      "cpu_ms": 38.7971,
+      "memory_mb": 36.10546875
+    },
+    {
+      "workload": "gcd_sum",
+      "runtime": "bun-nojit",
+      "time_ms": {
+        "mean": 112.92093570000002,
+        "min": 107.88660899999999,
+        "stddev": 4.531801408052384
+      },
+      "cpu_ms": 112.2476,
+      "memory_mb": 30.5859375
+    },
+    {
+      "workload": "gcd_sum",
+      "runtime": "luajit",
+      "time_ms": {
+        "mean": 51.87454050000001,
+        "min": 51.722336,
+        "stddev": 0.10990581568299465
+      },
+      "cpu_ms": 51.6572,
+      "memory_mb": 2.65625
+    },
+    {
+      "workload": "gcd_sum",
+      "runtime": "luajit-nojit",
+      "time_ms": {
+        "mean": 112.19997750000003,
+        "min": 111.83994,
+        "stddev": 0.3114926515620623
+      },
+      "cpu_ms": 111.9516,
+      "memory_mb": 2.65625
+    },
+    {
+      "workload": "keyword_table",
+      "runtime": "garden",
+      "time_ms": {
+        "mean": 9.3522769,
+        "min": 9.254825,
+        "stddev": 0.10771353437650172
+      },
+      "cpu_ms": 9.228,
+      "memory_mb": 4.85546875
+    },
+    {
+      "workload": "keyword_table",
+      "runtime": "garden-nojit",
+      "time_ms": {
+        "mean": 14.3387,
+        "min": 14.111879,
+        "stddev": 0.16359546491948443
+      },
+      "cpu_ms": 14.197,
+      "memory_mb": 4.6796875
+    },
+    {
+      "workload": "keyword_table",
+      "runtime": "bun",
+      "time_ms": {
+        "mean": 324.36517010000006,
+        "min": 320.012203,
+        "stddev": 5.031368455315191
+      },
+      "cpu_ms": 615.7069999999999,
+      "memory_mb": 112.12109375
+    },
+    {
+      "workload": "keyword_table",
+      "runtime": "bun-nojit",
+      "time_ms": {
+        "mean": 754.4636397,
+        "min": 746.7285330000001,
+        "stddev": 10.294266042246264
+      },
+      "cpu_ms": 753.8091999999999,
+      "memory_mb": 39.3203125
+    },
+    {
+      "workload": "keyword_table",
+      "runtime": "luajit",
+      "time_ms": {
+        "mean": 29.0594745,
+        "min": 28.80219,
+        "stddev": 0.29846610387864797
+      },
+      "cpu_ms": 28.883099999999995,
+      "memory_mb": 2.65625
+    },
+    {
+      "workload": "keyword_table",
+      "runtime": "luajit-nojit",
+      "time_ms": {
+        "mean": 175.37446440000002,
+        "min": 174.963488,
+        "stddev": 0.5554853258602306
+      },
+      "cpu_ms": 175.1359,
+      "memory_mb": 2.65625
+    },
+    {
+      "workload": "mandelbrot",
+      "runtime": "garden",
+      "time_ms": {
+        "mean": 77.62163520000001,
+        "min": 77.526431,
+        "stddev": 0.1168636266145757
+      },
+      "cpu_ms": 77.383,
+      "memory_mb": 3.9921875
+    },
+    {
+      "workload": "mandelbrot",
+      "runtime": "garden-nojit",
+      "time_ms": {
+        "mean": 593.4738016000001,
+        "min": 575.816424,
+        "stddev": 6.838735082379318
+      },
+      "cpu_ms": 593.1986999999999,
+      "memory_mb": 3.90625
+    },
+    {
+      "workload": "mandelbrot",
+      "runtime": "bun",
+      "time_ms": {
+        "mean": 80.4814625,
+        "min": 79.816939,
+        "stddev": 0.7563403306995631
+      },
+      "cpu_ms": 82.63569999999999,
+      "memory_mb": 36.6640625
+    },
+    {
+      "workload": "mandelbrot",
+      "runtime": "bun-nojit",
+      "time_ms": {
+        "mean": 857.2720964,
+        "min": 850.8082410000001,
+        "stddev": 5.14978343057341
+      },
+      "cpu_ms": 856.7339,
+      "memory_mb": 31.05859375
+    },
+    {
+      "workload": "mandelbrot",
+      "runtime": "luajit",
+      "time_ms": {
+        "mean": 72.2307475,
+        "min": 72.065385,
+        "stddev": 0.21547285079731712
+      },
+      "cpu_ms": 71.99869999999999,
+      "memory_mb": 2.65625
+    },
+    {
+      "workload": "mandelbrot",
+      "runtime": "luajit-nojit",
+      "time_ms": {
+        "mean": 483.1264013,
+        "min": 469.6430800000001,
+        "stddev": 7.801411493077351
+      },
+      "cpu_ms": 482.84380000000004,
+      "memory_mb": 2.65625
+    },
+    {
+      "workload": "n_body",
+      "runtime": "garden",
+      "time_ms": {
+        "mean": 238.47737229999998,
+        "min": 238.184494,
+        "stddev": 0.3163957512367665
+      },
+      "cpu_ms": 238.2189,
+      "memory_mb": 3.9921875
+    },
+    {
+      "workload": "n_body",
+      "runtime": "garden-nojit",
+      "time_ms": {
+        "mean": 1132.2508389,
+        "min": 1119.688148,
+        "stddev": 9.900063484733023
+      },
+      "cpu_ms": 1131.9090999999996,
+      "memory_mb": 3.984375
+    },
+    {
+      "workload": "n_body",
+      "runtime": "bun",
+      "time_ms": {
+        "mean": 158.5871828,
+        "min": 157.31958200000003,
+        "stddev": 2.05900252909071
+      },
+      "cpu_ms": 167.38699999999997,
+      "memory_mb": 38.5078125
+    },
+    {
+      "workload": "n_body",
+      "runtime": "bun-nojit",
+      "time_ms": {
+        "mean": 1156.5463909999999,
+        "min": 1111.424464,
+        "stddev": 33.29046182433338
+      },
+      "cpu_ms": 1155.9528,
+      "memory_mb": 31.03125
+    },
+    {
+      "workload": "n_body",
+      "runtime": "luajit",
+      "time_ms": {
+        "mean": 115.73922710000002,
+        "min": 115.411101,
+        "stddev": 0.6303244727664664
+      },
+      "cpu_ms": 115.5027,
+      "memory_mb": 2.65625
+    },
+    {
+      "workload": "n_body",
+      "runtime": "luajit-nojit",
+      "time_ms": {
+        "mean": 584.8692972,
+        "min": 552.5533570000001,
+        "stddev": 31.08273343893873
+      },
+      "cpu_ms": 584.5914999999999,
+      "memory_mb": 2.65625
+    },
+    {
+      "workload": "nqueens",
+      "runtime": "garden",
+      "time_ms": {
+        "mean": 32.309829400000005,
+        "min": 32.145684,
+        "stddev": 0.11685931002439542
+      },
+      "cpu_ms": 32.146,
+      "memory_mb": 3.96875
+    },
+    {
+      "workload": "nqueens",
+      "runtime": "garden-nojit",
+      "time_ms": {
+        "mean": 153.89386370000003,
+        "min": 152.381552,
+        "stddev": 1.50210785596789
+      },
+      "cpu_ms": 153.6529,
+      "memory_mb": 3.953125
+    },
+    {
+      "workload": "nqueens",
+      "runtime": "bun",
+      "time_ms": {
+        "mean": 188.21881450000006,
+        "min": 186.445694,
+        "stddev": 2.6141334969921655
+      },
+      "cpu_ms": 196.60380000000004,
+      "memory_mb": 38.421875
+    },
+    {
+      "workload": "nqueens",
+      "runtime": "bun-nojit",
+      "time_ms": {
+        "mean": 466.7146664,
+        "min": 465.2979270000001,
+        "stddev": 2.1448435919306705
+      },
+      "cpu_ms": 466.1101,
+      "memory_mb": 31.5390625
+    },
+    {
+      "workload": "nqueens",
+      "runtime": "luajit",
+      "time_ms": {
+        "mean": 53.206883000000005,
+        "min": 53.095554,
+        "stddev": 0.10195456982837493
+      },
+      "cpu_ms": 52.992,
+      "memory_mb": 2.65625
+    },
+    {
+      "workload": "nqueens",
+      "runtime": "luajit-nojit",
+      "time_ms": {
+        "mean": 259.77916590000007,
+        "min": 258.589174,
+        "stddev": 1.0934369253811502
+      },
+      "cpu_ms": 259.536,
+      "memory_mb": 2.65625
+    },
+    {
+      "workload": "pressure",
+      "runtime": "garden",
+      "time_ms": {
+        "mean": 132.26916260000002,
+        "min": 130.113874,
+        "stddev": 3.871146299631306
+      },
+      "cpu_ms": 132.01990000000004,
+      "memory_mb": 34.78125
+    },
+    {
+      "workload": "pressure",
+      "runtime": "garden-nojit",
+      "time_ms": {
+        "mean": 803.7877419000001,
+        "min": 781.3622280000001,
+        "stddev": 12.164447461124821
+      },
+      "cpu_ms": 803.4793999999999,
+      "memory_mb": 34.6796875
+    },
+    {
+      "workload": "pressure",
+      "runtime": "bun",
+      "time_ms": {
+        "mean": 94.7062466,
+        "min": 90.530151,
+        "stddev": 3.5747116413620548
+      },
+      "cpu_ms": 127.30359999999999,
+      "memory_mb": 42.5703125
+    },
+    {
+      "workload": "pressure",
+      "runtime": "bun-nojit",
+      "time_ms": {
+        "mean": 1961.1896388,
+        "min": 1952.0177110000002,
+        "stddev": 8.920434378165824
+      },
+      "cpu_ms": 1960.3753,
+      "memory_mb": 31.83203125
+    },
+    {
+      "workload": "pressure",
+      "runtime": "luajit",
+      "time_ms": {
+        "mean": 786.7791232000002,
+        "min": 780.558269,
+        "stddev": 4.686140057083507
+      },
+      "cpu_ms": 786.4867999999999,
+      "memory_mb": 2.65625
+    },
+    {
+      "workload": "pressure",
+      "runtime": "luajit-nojit",
+      "time_ms": {
+        "mean": 1003.2218594000002,
+        "min": 991.249744,
+        "stddev": 17.312901143922375
+      },
+      "cpu_ms": 1002.9116,
+      "memory_mb": 2.65625
+    },
+    {
+      "workload": "primes_count",
+      "runtime": "garden",
+      "time_ms": {
+        "mean": 152.63580670000002,
+        "min": 151.66002,
+        "stddev": 1.0928618898535298
+      },
+      "cpu_ms": 152.4005,
+      "memory_mb": 3.9921875
+    },
+    {
+      "workload": "primes_count",
+      "runtime": "garden-nojit",
+      "time_ms": {
+        "mean": 711.0779486,
+        "min": 709.880032,
+        "stddev": 1.4229572541080504
+      },
+      "cpu_ms": 710.7749000000001,
+      "memory_mb": 3.9765625
+    },
+    {
+      "workload": "primes_count",
+      "runtime": "bun",
+      "time_ms": {
+        "mean": 156.3970567,
+        "min": 155.0349,
+        "stddev": 1.1252790617758437
+      },
+      "cpu_ms": 162.3461,
+      "memory_mb": 36.65625
+    },
+    {
+      "workload": "primes_count",
+      "runtime": "bun-nojit",
+      "time_ms": {
+        "mean": 869.4410469,
+        "min": 837.03776,
+        "stddev": 49.76201218325643
+      },
+      "cpu_ms": 868.9146999999999,
+      "memory_mb": 30.76171875
+    },
+    {
+      "workload": "primes_count",
+      "runtime": "luajit",
+      "time_ms": {
+        "mean": 131.9237065,
+        "min": 131.78188699999998,
+        "stddev": 0.1069215112877468
+      },
+      "cpu_ms": 131.6834,
+      "memory_mb": 2.65625
+    },
+    {
+      "workload": "primes_count",
+      "runtime": "luajit-nojit",
+      "time_ms": {
+        "mean": 793.2446459,
+        "min": 790.640016,
+        "stddev": 3.9456102935184054
+      },
+      "cpu_ms": 792.9358000000001,
+      "memory_mb": 2.65625
+    },
+    {
+      "workload": "tak",
+      "runtime": "garden",
+      "time_ms": {
+        "mean": 24.163370000000004,
+        "min": 24.010684,
+        "stddev": 0.08488359893145171
+      },
+      "cpu_ms": 23.987399999999997,
+      "memory_mb": 3.96484375
+    },
+    {
+      "workload": "tak",
+      "runtime": "garden-nojit",
+      "time_ms": {
+        "mean": 82.8286915,
+        "min": 82.33806100000001,
+        "stddev": 0.9784505980107612
+      },
+      "cpu_ms": 82.58030000000001,
+      "memory_mb": 4.0390625
+    },
+    {
+      "workload": "tak",
+      "runtime": "bun",
+      "time_ms": {
+        "mean": 52.425450100000006,
+        "min": 51.506072,
+        "stddev": 0.8594226089617061
+      },
+      "cpu_ms": 57.392799999999994,
+      "memory_mb": 36.63671875
+    },
+    {
+      "workload": "tak",
+      "runtime": "bun-nojit",
+      "time_ms": {
+        "mean": 433.1262655,
+        "min": 418.187513,
+        "stddev": 9.386289337207874
+      },
+      "cpu_ms": 432.5740999999999,
+      "memory_mb": 30.78515625
+    },
+    {
+      "workload": "tak",
+      "runtime": "luajit",
+      "time_ms": {
+        "mean": 60.58288030000001,
+        "min": 60.319772,
+        "stddev": 0.24289337704893013
+      },
+      "cpu_ms": 60.364299999999986,
+      "memory_mb": 2.65625
+    },
+    {
+      "workload": "tak",
+      "runtime": "luajit-nojit",
+      "time_ms": {
+        "mean": 141.30635220000002,
+        "min": 138.870112,
+        "stddev": 1.6077609253057314
+      },
+      "cpu_ms": 141.06339999999997,
+      "memory_mb": 2.65625
+    }
+  ]
+}
