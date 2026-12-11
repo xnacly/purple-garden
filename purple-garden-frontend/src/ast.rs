@@ -177,7 +177,7 @@ impl<'src, 'ast> Ast<'src, 'ast> {
     pub fn type_token(&self, id: TypeExprId) -> &Token<'src> {
         match self.ty(id) {
             TypeExpr::Atom(token) | TypeExpr::Foreign(token) => token,
-            TypeExpr::Option(inner) | TypeExpr::Array(inner) => self.type_token(*inner),
+            TypeExpr::Result { ok: inner, .. } | TypeExpr::Array(inner) => self.type_token(*inner),
             TypeExpr::Record { src, .. } => src,
         }
     }
@@ -382,7 +382,11 @@ impl Node<'_, '_> {
 pub enum TypeExpr<'src, 'ast> {
     Atom(Token<'src>),
     Foreign(Token<'src>),
-    Option(TypeExprId),
+    /// Result<ok> or Result<ok err>, `err` is `None` for the former, which means `Void`
+    Result {
+        ok: TypeExprId,
+        err: Option<TypeExprId>,
+    },
     Array(TypeExprId),
     Record {
         src: Token<'src>,
@@ -400,9 +404,15 @@ impl Display for TypeDisplay<'_, '_> {
         match self.ast.ty(self.id) {
             TypeExpr::Atom(token) => write!(f, "{}", token.text(self.ast.src)),
             TypeExpr::Foreign(token) => write!(f, "Foreign<{}>", token.text(self.ast.src)),
-            TypeExpr::Option(type_expr) => {
-                write!(f, "Option<{}>", self.ast.type_display(*type_expr))
+            TypeExpr::Result { ok, err: None } => {
+                write!(f, "Result<{}>", self.ast.type_display(*ok))
             }
+            TypeExpr::Result { ok, err: Some(err) } => write!(
+                f,
+                "Result<{} {}>",
+                self.ast.type_display(*ok),
+                self.ast.type_display(*err)
+            ),
             TypeExpr::Array(type_expr) => write!(f, "Array<{}>", self.ast.type_display(*type_expr)),
             TypeExpr::Record { fields, .. } => {
                 if fields.is_empty() {

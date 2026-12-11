@@ -378,13 +378,16 @@ define_keywords! {
                 "```"
             )
         },
-        Option => {
-            name: "Option",
+        Result => {
+            name: "Result",
             doc: concat!(
-                "A type that can either contain a value or be empty.\n\n",
+                "A type that represents either success (Ok(T)) or hold the cause of failure (Err(E)). \n\n",
+                "If E is omitted, it is considered to be Void",
                 "## Examples:\n\n",
                 "```garden\n",
-                "fn maybe_name() Option<Str> {}\n",
+                "fn fallible() Result<Str Str> {}\n",
+                "let good_result = Ok(10)",
+                "let bad_result = Err(10)",
                 "```"
             )
         },

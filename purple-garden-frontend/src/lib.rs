@@ -54,9 +54,12 @@ pub fn type_from_type_expr<'a>(
     match ast.ty(id) {
         TypeExpr::Atom(token) => type_from_lex_type(token.t),
         TypeExpr::Foreign(token) => ptype::Type::Foreign(token.text(ast.src)),
-        TypeExpr::Option(type_expr) => {
-            ptype::Type::Option(arena.alloc(type_from_type_expr(ast, *type_expr, arena)))
-        }
+        TypeExpr::Result { ok, err } => ptype::Type::Result(
+            arena.alloc(type_from_type_expr(ast, *ok, arena)),
+            arena.alloc(err.map_or(ptype::Type::Void, |err| {
+                type_from_type_expr(ast, err, arena)
+            })),
+        ),
         TypeExpr::Array(type_expr) => {
             ptype::Type::Array(arena.alloc(type_from_type_expr(ast, *type_expr, arena)))
         }

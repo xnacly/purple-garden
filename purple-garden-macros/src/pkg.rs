@@ -555,8 +555,7 @@ fn parse_garden_args<'a>(
     .collect()
 }
 
-/// Builtins can't fail: a failure the caller can handle is an `Option`, the rest are traps the
-/// runtime raises itself.
+/// A failure the caller can handle is a `Result`, the rest are traps the runtime raises itself.
 fn return_type(output: &ReturnType) -> syn::Result<Type> {
     match output {
         ReturnType::Default => Ok(syn::parse_quote!(())),
@@ -566,11 +565,11 @@ fn return_type(output: &ReturnType) -> syn::Result<Type> {
                     .path
                     .segments
                     .last()
-                    .is_some_and(|s| s.ident == "Result") =>
+                    .is_some_and(|s| s.ident == "Option") =>
             {
                 Err(syn::Error::new_spanned(
                     ty,
-                    "pg_fn functions cannot return Result, return an Option instead",
+                    "pg_fn functions cannot return Option, return a Result<T, ()> instead",
                 ))
             }
             ty => Ok(ty.clone()),

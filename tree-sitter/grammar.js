@@ -210,7 +210,7 @@ module.exports = grammar({
     type: $ => choice(
       $.type_atom,
       $.foreign_type,
-      $.option_type,
+      $.result_type,
       $.array_type,
       $.record_type,
     ),
@@ -224,10 +224,11 @@ module.exports = grammar({
       '>',
     ),
 
-    option_type: $ => seq(
-      'Option',
+    result_type: $ => seq(
+      'Result',
       '<',
       $.type,
+      optional($.type),
       '>',
     ),
 

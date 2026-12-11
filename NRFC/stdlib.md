@@ -29,21 +29,16 @@
 - [ ] map(K,V)
   - [ ] has(K) -> bool
   - [ ] put(K,V)
-  - [ ] get(K) -> Option<V>
+  - [ ] get(K) -> Result<V>
   - [ ] len
 - [ ] arr(T)
   - [ ] range
   - [ ] join
   - [ ] sum
   - [ ] flat
-  - [ ] get(idx) -> Option<T>
+  - [ ] get(idx) -> Result<T>
 - [ ] result(T)
-  - [ ] some(T) -> Option<T>
-  - [ ] none() -> Option<()>
-  - [ ] is_some(Option<T>) -> bool
-  - [ ] is_none(Option<T>) -> bool
-  - [ ] unwrap(Option<T>) -> T
-  - [ ] or(Option<T>, T) -> T
+  - [x] or_else(Result<T E>, T) -> T
 - [ ] cmp
   - [ ] min(T,T) -> T
   - [ ] max(T,T) -> T
@@ -51,13 +46,13 @@
     ```rust
       #[pg_pkg]
       pub mod cmp {
-          /// Some(value) when cond is true, None otherwise.
+          /// Ok(value) when cond is true, Err(()) otherwise.
           #[pg_fn(pure)]
-          pub fn and<T>(cond: bool, value: T) -> Option<T>
+          pub fn and<T>(cond: bool, value: T) -> Result<T, ()>
 
-          /// None when cond is true, Some(value) otherwise.
+          /// Err(()) when cond is true, Ok(value) otherwise.
           #[pg_fn(pure)]
-          pub fn or<T>(cond: bool, value: T) -> Option<T>
+          pub fn or<T>(cond: bool, value: T) -> Result<T, ()>
 
           /// t when cond is true, f otherwise.
           #[pg_fn(pure)]

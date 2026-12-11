@@ -147,7 +147,7 @@ testing.assert(shout("garden") == 7)
 
 #! A builtin taking and returning slot generics.
 fn or_zero(n:Int) Int {
-    result.or(result.some(n) 0)
+    result.or_else(result.some(n) 0)
 }
 
 testing.assert(or_zero(42) == 42)

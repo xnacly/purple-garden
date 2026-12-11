@@ -44,7 +44,7 @@ fn scaled(n:Int) Double {
 }
 
 testing.assert(keyword("alpha") == 1)
-testing.assert(keyword(result.or(str.slice("xbetax" 1 5) "")) == 2)
+testing.assert(keyword(result.or_else(str.slice("xbetax" 1 5) "")) == 2)
 testing.assert(keyword("delta") == 4)
 testing.assert(keyword("epsilon") == 0)
 testing.assert(sparse(9) == 3)

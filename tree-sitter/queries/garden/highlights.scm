@@ -14,7 +14,7 @@
   "Bool"
   "Void"
   "Foreign"
-  "Option"
+  "Result"
   "Array"
   "Record"
 ] @keyword

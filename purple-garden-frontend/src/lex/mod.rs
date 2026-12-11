@@ -463,7 +463,7 @@ mod tests {
     Double
     Bool
     Void
-    Option
+    Result
     Array
     Foreign
     Record
@@ -480,7 +480,7 @@ mod tests {
                 Type::Double,
                 Type::Bool,
                 Type::Void,
-                Type::Option,
+                Type::Result,
                 Type::Array,
                 Type::Foreign,
                 Type::Record,

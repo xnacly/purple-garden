@@ -27,7 +27,7 @@ pub const MAX_ALLOC_SIZE: usize = isize::MAX as usize;
 pub enum AllocType {
     Record = 0,
     Array = 1,
-    Option = 2,
+    Result = 2,
     String = 3,
 }
 
@@ -35,7 +35,7 @@ impl AllocType {
     pub fn from_ty(value: &purple_garden_ir::ptype::Type<'_>) -> Option<Self> {
         Some(match value {
             purple_garden_ir::ptype::Type::Str => Self::String,
-            purple_garden_ir::ptype::Type::Option(_) => Self::Option,
+            purple_garden_ir::ptype::Type::Result(..) => Self::Result,
             purple_garden_ir::ptype::Type::Array(_) => Self::Array,
             purple_garden_ir::ptype::Type::Record(_) => Self::Record,
             _ => return None,
@@ -46,7 +46,7 @@ impl AllocType {
         Some(match value {
             0 => Self::Record,
             1 => Self::Array,
-            2 => Self::Option,
+            2 => Self::Result,
             3 => Self::String,
             _ => return None,
         })
@@ -307,7 +307,7 @@ mod tests {
             (AllocType::Record, 16),
             (AllocType::String, 24),
             (AllocType::Array, 8),
-            (AllocType::Option, 1),
+            (AllocType::Result, 1),
         ];
 
         let payloads =

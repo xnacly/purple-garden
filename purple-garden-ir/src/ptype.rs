@@ -32,8 +32,8 @@ pub enum Type<'t> {
     Int,
     Double,
     Str,
-    /// An Option is a pointer to a boxed tag and payload, thus one word whatever it wraps. Option
-    /// layout is:
+    /// A Result is a pointer to a boxed tag and payload, thus one word whatever it wraps. `Result<T>`
+    /// is `Result<T Void>`. Result layout is:
     ///
     /// ```text
     /// byte  0        8        16
@@ -42,20 +42,21 @@ pub enum Type<'t> {
     ///       +--------+--------+
     /// ```
     ///
-    /// Where tag is either 0 for None or 1 for Some
+    /// Where tag is either 0 for Err or 1 for Ok
     ///
     /// The payload is the wrapped value's word: Int, Double and Bool inline, Str, Array, Record
-    /// and nested Options as their pointer. All Nones share one block per vm.
+    /// and nested Results as their pointer. All `Err(())` share one block per vm.
     ///
-    /// PERF: Niche optimisation to avoid heap allocs via `Type::option_repr -> OptionRepr { NullPtr
-    /// | BoolSentinal | Tagged }`, every representation stays one word:
-    /// - Str, Array, Record: nullptr for None and the pointer itself for Some
-    /// - Bool: 2 for None, 0 and 1 for Some
-    /// - Int and Double have no value to spare and stay Tagged, NaN for None is out since NaN is a
+    /// PERF: Niche optimisation to avoid heap allocs via `Type::result_repr -> ResultRepr { NullPtr
+    /// | BoolSentinal | Tagged }`, only for a Void error, since that Err carries no payload, every
+    /// representation stays one word:
+    /// - Str, Array, Record: nullptr for Err and the pointer itself for Ok
+    /// - Bool: 2 for Err, 0 and 1 for Ok
+    /// - Int and Double have no value to spare and stay Tagged, NaN for Err is out since NaN is a
     ///   valid Double
-    /// - a niche needs a spare value in the inner representation: Option<Option<Str>> can't use
-    ///   nullptr twice, so the outer Option stays Tagged with the inner word, possibly 0, as payload
-    Option(&'t Type<'t>),
+    /// - a niche needs a spare value in the inner representation: Result<Result<Str>> can't use
+    ///   nullptr twice, so the outer Result stays Tagged with the inner word, possibly 0, as payload
+    Result(&'t Type<'t>, &'t Type<'t>),
     /// Arrays are pointer-sized values. The heap payload behind an `Array<T>`
     /// is contiguous and starts with a length word:
     ///
@@ -90,7 +91,7 @@ pub enum Type<'t> {
     Ptr(&'t Type<'t>),
     /// Slot is part of the generic implementation for purple garden, at type checking time this is
     /// just an identifier denoting the slot to be replaced with a concrete type, for instance an
-    /// optional over a generic is represented as Option(Slot("T"))
+    /// Result over a generic is represented as Result(Slot("T"), Slot("E"))
     Slot(&'t str),
     /// The type of a record field whose value failed to typecheck, the error is already reported.
     /// Only the typechecker produces it, a program containing it never reaches lowering
@@ -122,14 +123,17 @@ impl<'t> Type<'t> {
     /// For example:
     ///
     /// ```text
-    /// T           | Int                   => T := Int
-    /// Option(T)   | Option(Int)           => T := Int
-    /// Array(T)    | Array(Bool)           => T := Bool
-    /// Option(T)   | Option(Option(Bool))  => T := Option(Bool)
-    /// Record(t T) | Record(t Str)         => T := Str
+    /// T              | Int                        => T := Int
+    /// Result(T E)    | Result(Int Str)            => T := Int, E := Str
+    /// Array(T)       | Array(Bool)                => T := Bool
+    /// Result(T E)    | Result(Result(Bool) Void)  => T := Result(Bool), E := Void
+    /// Record(t T)    | Record(t Str)              => T := Str
     /// ```
     ///
-    /// Shape mismatches (`Option(T) | Int`) bind nothing and are left to the caller to diagnose
+    /// A slot binds `Void` only as a Result payload, the payload is a word of the box whatever it
+    /// holds.
+    ///
+    /// Shape mismatches (`Result(T E) | Int`) bind nothing and are left to the caller to diagnose
     /// once slots are substituted.
     ///
     /// # Panics
@@ -145,32 +149,53 @@ impl<'t> Type<'t> {
             (_, Self::Slot(_)) => {
                 unreachable!("argument type {possible_filler} contains an unsubstituted slot")
             }
-            (Self::Option(lhs), Self::Option(rhs)) | (Self::Array(lhs), Self::Array(rhs)) => {
-                lhs.bind_slots(rhs, bindings)
+            (Self::Result(lhs_ok, lhs_err), Self::Result(rhs_ok, rhs_err)) => {
+                lhs_ok.bind_payload_slots(rhs_ok, bindings)?;
+                lhs_err.bind_payload_slots(rhs_err, bindings)
             }
+            (Self::Array(lhs), Self::Array(rhs)) => lhs.bind_slots(rhs, bindings),
             (Self::Record(lhs), Self::Record(rhs)) => lhs
                 .iter()
                 .zip(rhs.iter())
                 .try_for_each(|(l, r)| l.ty.bind_slots(&r.ty, bindings)),
             (Self::Slot(slot), Self::Void) => Err(BindError::Void { slot }),
-            // T | a => T := a
-            (Self::Slot(slot), a) => match bindings.get(slot) {
-                None => {
-                    debug_assert!(
-                        !a.contains_slot(),
-                        "argument type {a} contains an unsubstituted slot"
-                    );
-                    bindings.insert(slot, *a);
-                    Ok(())
-                }
-                Some(existing) if existing == a => Ok(()),
-                Some(existing) => Err(BindError::Conflict {
-                    slot,
-                    existing: *existing,
-                    new: *a,
-                }),
-            },
+            (Self::Slot(slot), a) => Self::bind_slot(slot, a, bindings),
             _ => Ok(()),
+        }
+    }
+
+    fn bind_payload_slots<S: BuildHasher, A: Allocator>(
+        &self,
+        possible_filler: &Self,
+        bindings: &mut HashMap<&'t str, Self, S, A>,
+    ) -> Result<(), BindError<'t>> {
+        match (self, possible_filler) {
+            (Self::Slot(slot), Self::Void) => Self::bind_slot(slot, &Self::Void, bindings),
+            _ => self.bind_slots(possible_filler, bindings),
+        }
+    }
+
+    /// T | a => T := a
+    fn bind_slot<S: BuildHasher, A: Allocator>(
+        slot: &'t str,
+        a: &Self,
+        bindings: &mut HashMap<&'t str, Self, S, A>,
+    ) -> Result<(), BindError<'t>> {
+        match bindings.get(slot) {
+            None => {
+                debug_assert!(
+                    !a.contains_slot(),
+                    "argument type {a} contains an unsubstituted slot"
+                );
+                bindings.insert(slot, *a);
+                Ok(())
+            }
+            Some(existing) if existing == a => Ok(()),
+            Some(existing) => Err(BindError::Conflict {
+                slot,
+                existing: *existing,
+                new: *a,
+            }),
         }
     }
 
@@ -180,7 +205,8 @@ impl<'t> Type<'t> {
     ) -> bool {
         match self {
             Self::Slot(slot) => bindings.contains_key(slot),
-            Self::Option(inner) | Self::Array(inner) => inner.has_bound_slot(bindings),
+            Self::Result(ok, err) => ok.has_bound_slot(bindings) || err.has_bound_slot(bindings),
+            Self::Array(inner) => inner.has_bound_slot(bindings),
             Self::Record(fields) => fields.iter().any(|f| f.ty.has_bound_slot(bindings)),
             _ => false,
         }
@@ -189,7 +215,8 @@ impl<'t> Type<'t> {
     fn contains_slot(&self) -> bool {
         match self {
             Self::Slot(_) => true,
-            Self::Option(inner) | Self::Array(inner) => inner.contains_slot(),
+            Self::Result(ok, err) => ok.contains_slot() || err.contains_slot(),
+            Self::Array(inner) => inner.contains_slot(),
             Self::Record(fields) => fields.iter().any(|f| f.ty.contains_slot()),
             _ => false,
         }
@@ -200,7 +227,8 @@ impl<'t> Type<'t> {
     pub fn contains_unknown(&self) -> bool {
         match self {
             Self::Unknown => true,
-            Self::Option(inner) | Self::Array(inner) => inner.contains_unknown(),
+            Self::Result(ok, err) => ok.contains_unknown() || err.contains_unknown(),
+            Self::Array(inner) => inner.contains_unknown(),
             Self::Record(fields) => fields.iter().any(|f| f.ty.contains_unknown()),
             _ => false,
         }
@@ -220,9 +248,10 @@ impl<'t> Type<'t> {
         }
         match self {
             Self::Slot(slot) => bindings.get(slot).copied().unwrap_or(*self),
-            Self::Option(inner) => {
-                Self::Option(arena.alloc(inner.apply_slot_binding(bindings, arena)))
-            }
+            Self::Result(ok, err) => Self::Result(
+                arena.alloc(ok.apply_slot_binding(bindings, arena)),
+                arena.alloc(err.apply_slot_binding(bindings, arena)),
+            ),
             Self::Array(inner) => {
                 Self::Array(arena.alloc(inner.apply_slot_binding(bindings, arena)))
             }
@@ -243,7 +272,10 @@ impl<'t> Type<'t> {
         't: 'b,
     {
         match *self {
-            Self::Option(inner) => Type::Option(arena.alloc(inner.copy_in(arena))),
+            Self::Result(ok, err) => Type::Result(
+                arena.alloc(ok.copy_in(arena)),
+                arena.alloc(err.copy_in(arena)),
+            ),
             Self::Array(inner) => Type::Array(arena.alloc(inner.copy_in(arena))),
             Self::Ptr(inner) => Type::Ptr(arena.alloc(inner.copy_in(arena))),
             Self::Record(fields) => {
@@ -273,7 +305,7 @@ impl<'t> Type<'t> {
             | Type::Int
             | Type::Double
             | Type::Str
-            | Type::Option(_)
+            | Type::Result(..)
             | Type::Array(_)
             | Type::Foreign(_)
             | Type::Ptr(_) => WORD_SIZE,
@@ -337,7 +369,8 @@ impl Display for Type<'_> {
             Type::Str => write!(f, "Str"),
             Type::Foreign(id) => write!(f, "Foreign<{id}>"),
             Type::Ptr(inner) => write!(f, "Ptr<{inner}>"),
-            Type::Option(inner) => write!(f, "Option<{inner}>"),
+            Type::Result(ok, Type::Void) => write!(f, "Result<{ok}>"),
+            Type::Result(ok, err) => write!(f, "Result<{ok} {err}>"),
             Type::Array(inner) => write!(f, "Array<{inner}>"),
             Type::Record(fields) => {
                 write!(f, "Record<")?;
@@ -413,7 +446,7 @@ mod tests {
     }
 
     #[test]
-    fn options_are_pointers_to_their_box() {
+    fn results_are_pointers_to_their_box() {
         let point = record(vec![("x", Type::Int), ("y", Type::Int)]);
         for inner in [
             Type::Int,
@@ -422,14 +455,14 @@ mod tests {
             Type::Str,
             point,
             arr(Type::Int),
-            opt(Type::Int),
+            res(Type::Int),
         ] {
-            let ty = opt(inner);
+            let ty = res(inner);
             assert_eq!(ty.size(), 8, "{ty}");
             assert_eq!(ty.align(), 8, "{ty}");
         }
 
-        let ty = record(vec![("a", opt(Type::Int)), ("b", Type::Int)]);
+        let ty = record(vec![("a", res(Type::Int)), ("b", Type::Int)]);
         assert_eq!(ty.size(), 16);
         assert_eq!(ty.field_offset("b"), Some(8));
     }
@@ -453,8 +486,12 @@ mod tests {
         assert_eq!(static_record, owned_record);
     }
 
-    fn opt(ty: Type<'static>) -> Type<'static> {
-        Type::Option(Box::leak(Box::new(ty)))
+    fn res(ty: Type<'static>) -> Type<'static> {
+        res_e(ty, Type::Void)
+    }
+
+    fn res_e(ok: Type<'static>, err: Type<'static>) -> Type<'static> {
+        Type::Result(Box::leak(Box::new(ok)), Box::leak(Box::new(err)))
     }
 
     fn arr(ty: Type<'static>) -> Type<'static> {
@@ -484,9 +521,9 @@ mod tests {
     }
 
     #[test]
-    fn bind_slots_looks_through_option_and_array() {
+    fn bind_slots_looks_through_result_and_array() {
         assert_eq!(
-            bind(&opt(Type::Slot("T")), &opt(Type::Int)),
+            bind(&res(Type::Slot("T")), &res(Type::Int)),
             HashMap::from([("T", Type::Int)])
         );
         assert_eq!(
@@ -498,11 +535,11 @@ mod tests {
     #[test]
     fn bind_slots_binds_nested_type() {
         assert_eq!(
-            bind(&opt(Type::Slot("T")), &opt(opt(Type::Bool))),
-            HashMap::from([("T", opt(Type::Bool))])
+            bind(&res(Type::Slot("T")), &res(res(Type::Bool))),
+            HashMap::from([("T", res(Type::Bool))])
         );
         assert_eq!(
-            bind(&arr(opt(Type::Slot("T"))), &arr(opt(Type::Str))),
+            bind(&arr(res(Type::Slot("T"))), &arr(res(Type::Str))),
             HashMap::from([("T", Type::Str)])
         );
     }
@@ -516,12 +553,12 @@ mod tests {
         let param = record(vec![
             ("a", Type::Slot("T")),
             ("b", Type::Int),
-            ("c", opt(Type::Slot("U"))),
+            ("c", res(Type::Slot("U"))),
         ]);
         let arg = record(vec![
             ("a", Type::Double),
             ("b", Type::Int),
-            ("c", opt(Type::Bool)),
+            ("c", res(Type::Bool)),
         ]);
         assert_eq!(
             bind(&param, &arg),
@@ -543,7 +580,7 @@ mod tests {
     #[test]
     fn bind_slots_ignores_concrete_types() {
         assert!(bind(&Type::Int, &Type::Int).is_empty());
-        assert!(bind(&opt(Type::Int), &opt(Type::Str)).is_empty());
+        assert!(bind(&res(Type::Int), &res(Type::Str)).is_empty());
         assert!(
             bind(
                 &record(vec![("a", Type::Int)]),
@@ -560,9 +597,9 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "argument type Option<T> contains an unsubstituted slot")]
+    #[should_panic(expected = "argument type Result<T> contains an unsubstituted slot")]
     fn bind_slots_panics_on_nested_argument_side_slot() {
-        bind(&Type::Slot("T"), &opt(Type::Slot("T")));
+        bind(&Type::Slot("T"), &res(Type::Slot("T")));
     }
 
     #[test]
@@ -573,10 +610,35 @@ mod tests {
             Err(BindError::Void { slot: "T" })
         );
         assert_eq!(
-            opt(Type::Slot("T")).bind_slots(&opt(Type::Void), &mut bindings),
+            arr(Type::Slot("T")).bind_slots(&arr(Type::Void), &mut bindings),
             Err(BindError::Void { slot: "T" })
         );
         assert!(bindings.is_empty());
+    }
+
+    #[test]
+    fn bind_slots_binds_void_result_payloads() {
+        assert_eq!(
+            bind(&res_e(Type::Slot("T"), Type::Slot("E")), &res(Type::Int)),
+            HashMap::from([("T", Type::Int), ("E", Type::Void)])
+        );
+        assert_eq!(
+            bind(
+                &res_e(Type::Slot("T"), Type::Slot("E")),
+                &res_e(Type::Void, Type::Str)
+            ),
+            HashMap::from([("T", Type::Void), ("E", Type::Str)])
+        );
+    }
+
+    #[test]
+    fn results_display_a_void_error_in_short_form() {
+        assert_eq!(res(Type::Int).to_string(), "Result<Int>");
+        assert_eq!(res_e(Type::Int, Type::Str).to_string(), "Result<Int Str>");
+        assert_eq!(
+            res_e(res(Type::Bool), Type::Void).to_string(),
+            "Result<Result<Bool>>"
+        );
     }
 
     #[test]
@@ -588,8 +650,8 @@ mod tests {
 
     #[test]
     fn bind_slots_rejects_conflicting_binding() {
-        let param = record(vec![("a", Type::Slot("T")), ("b", opt(Type::Slot("T")))]);
-        let arg = record(vec![("a", Type::Int), ("b", opt(Type::Str))]);
+        let param = record(vec![("a", Type::Slot("T")), ("b", res(Type::Slot("T")))]);
+        let arg = record(vec![("a", Type::Int), ("b", res(Type::Str))]);
         let mut bindings = HashMap::new();
         assert_eq!(
             param.bind_slots(&arg, &mut bindings),
@@ -618,8 +680,8 @@ mod tests {
 
     #[test]
     fn bind_slots_ignores_shape_mismatch() {
-        assert!(bind(&opt(Type::Slot("T")), &arr(Type::Int)).is_empty());
-        assert!(bind(&opt(Type::Slot("T")), &Type::Int).is_empty());
+        assert!(bind(&res(Type::Slot("T")), &arr(Type::Int)).is_empty());
+        assert!(bind(&res(Type::Slot("T")), &Type::Int).is_empty());
         assert!(bind(&arr(Type::Slot("T")), &Type::Void).is_empty());
     }
 
@@ -629,8 +691,8 @@ mod tests {
         Type::Slot("T")
             .bind_slots(&Type::Int, &mut bindings)
             .unwrap();
-        opt(Type::Slot("U"))
-            .bind_slots(&opt(Type::Str), &mut bindings)
+        res(Type::Slot("U"))
+            .bind_slots(&res(Type::Str), &mut bindings)
             .unwrap();
         assert_eq!(
             bindings,
@@ -641,15 +703,15 @@ mod tests {
     #[test]
     fn apply_slot_binding_substitutes_bare_and_nested_slots() {
         let arena = BumpAlloc::new();
-        let b = HashMap::from([("T", Type::Int), ("U", opt(Type::Str))]);
+        let b = HashMap::from([("T", Type::Int), ("U", res(Type::Str))]);
         assert_eq!(Type::Slot("T").apply_slot_binding(&b, &arena), Type::Int);
         assert_eq!(
-            opt(Type::Slot("T")).apply_slot_binding(&b, &arena),
-            opt(Type::Int)
+            res(Type::Slot("T")).apply_slot_binding(&b, &arena),
+            res(Type::Int)
         );
         assert_eq!(
-            arr(opt(Type::Slot("U"))).apply_slot_binding(&b, &arena),
-            arr(opt(opt(Type::Str)))
+            arr(res(Type::Slot("U"))).apply_slot_binding(&b, &arena),
+            arr(res(res(Type::Str)))
         );
         assert_eq!(
             record(vec![
@@ -661,7 +723,7 @@ mod tests {
             record(vec![
                 ("a", Type::Int),
                 ("b", Type::Bool),
-                ("c", opt(Type::Str))
+                ("c", res(Type::Str))
             ])
         );
     }
@@ -686,7 +748,7 @@ mod tests {
         let b = HashMap::from([("T", Type::Int)]);
         for ty in [
             Type::Int,
-            opt(Type::Str),
+            res(Type::Str),
             Type::Slot("U"),
             arr(Type::Slot("U")),
             record(vec![("a", Type::Bool), ("u", Type::Slot("U"))]),

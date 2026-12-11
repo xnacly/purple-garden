@@ -96,22 +96,26 @@ impl PgType for () {
     const TYPE: Type<'static> = Type::Void;
 }
 
-impl<T: PgType> PgType for Option<T> {
-    const TYPE: Type<'static> = Type::Option(&T::TYPE);
+impl<T: PgType, E: PgType> PgType for Result<T, E> {
+    const TYPE: Type<'static> = Type::Result(&T::TYPE, &E::TYPE);
 }
 
-impl<'vm, T: FromVm<'vm>> FromVm<'vm> for Option<T> {
+impl<'vm, T: FromVm<'vm>, E: FromVm<'vm>> FromVm<'vm> for Result<T, E> {
     fn from_vm(vm: &'vm Vm, value: Value) -> Self {
-        // SAFETY: Option values point at a 16 byte tag+payload box
+        // SAFETY: Result values point at a 16 byte tag+payload box
         let [tag, payload] = unsafe { *(value.0 as *const [u64; 2]) };
-        debug_assert!(tag <= 1, "option tag {tag}");
-        (tag == 1).then(|| T::from_vm(vm, Value(payload)))
+        debug_assert!(tag <= 1, "result tag {tag}");
+        if tag == 1 {
+            Ok(T::from_vm(vm, Value(payload)))
+        } else {
+            Err(E::from_vm(vm, Value(payload)))
+        }
     }
 }
 
-impl<T: IntoVm> IntoVm for Option<T> {
+impl<T: IntoVm, E: IntoVm + PgType> IntoVm for Result<T, E> {
     fn into_vm(self, vm: &mut Vm) -> Value {
-        vm.new_option(self)
+        vm.new_result(self)
     }
 }
 
@@ -233,68 +237,73 @@ mod tests {
         assert_eq!(().into_vm(&mut vm), Value::UNDEF);
     }
 
-    /// The tag and payload words of the box `value` points to, see [`Type::Option`].
-    fn option_box(value: Value) -> [u64; 2] {
-        // SAFETY: Option values point at a 16 byte tag+payload box
+    /// The tag and payload words of the box `value` points to, see [`Type::Result`].
+    fn result_box(value: Value) -> [u64; 2] {
+        // SAFETY: Result values point at a 16 byte tag+payload box
         unsafe { *(value.0 as *const [u64; 2]) }
     }
 
     #[test]
-    fn some_boxes_the_tag_and_the_payload_inline() {
+    fn results_box_the_tag_and_the_payload_inline() {
         let mut vm = Vm::new(VmConfig::default());
         let hi = vm.new_string_from_str("hi");
         let boxes = [
-            (Some(42_i64).into_vm(&mut vm), 42),
-            (Some(1.5_f64).into_vm(&mut vm), 1.5_f64.to_bits()),
-            (Some(true).into_vm(&mut vm), 1),
-            (Some("hi").into_vm(&mut vm), hi.0),
+            (Ok::<_, ()>(42_i64).into_vm(&mut vm), [1, 42]),
+            (
+                Ok::<_, ()>(1.5_f64).into_vm(&mut vm),
+                [1, 1.5_f64.to_bits()],
+            ),
+            (Ok::<_, ()>(true).into_vm(&mut vm), [1, 1]),
+            (Ok::<_, ()>("hi").into_vm(&mut vm), [1, hi.0]),
+            (Err::<(), _>(7_i64).into_vm(&mut vm), [0, 7]),
+            (Err::<(), _>("hi").into_vm(&mut vm), [0, hi.0]),
         ];
-        for (value, payload) in boxes {
-            assert_eq!(option_box(value), [1, payload]);
+        for (value, words) in boxes {
+            assert_eq!(result_box(value), words);
 
-            // SAFETY: into_vm gc-allocates every Option box
+            // SAFETY: into_vm gc-allocates every Result box
             let metadata = unsafe {
                 crate::gc::Metadata::from_payload(
                     std::ptr::NonNull::new(value.0 as *mut u8).unwrap(),
                 )
             };
-            assert_eq!(metadata.alloc_type(), Some(crate::gc::AllocType::Option));
+            assert_eq!(metadata.alloc_type(), Some(crate::gc::AllocType::Result));
             assert_eq!(metadata.size(), 16);
         }
     }
 
     #[test]
-    fn nones_share_one_box_with_tag_zero() {
+    fn void_errs_share_one_box_with_tag_zero() {
         let mut vm = Vm::new(VmConfig::default());
-        let int = None::<i64>.into_vm(&mut vm);
-        let str = None::<&str>.into_vm(&mut vm);
-        let nested = None::<Option<i64>>.into_vm(&mut vm);
+        let int = Err::<i64, ()>(()).into_vm(&mut vm);
+        let str = Err::<&str, ()>(()).into_vm(&mut vm);
+        let nested = Err::<Result<i64, ()>, ()>(()).into_vm(&mut vm);
 
         assert_eq!(int, str);
         assert_eq!(int, nested);
-        assert_eq!(option_box(int)[0], 0);
+        assert_eq!(result_box(int)[0], 0);
     }
 
     #[test]
-    fn options_round_trip() {
+    fn results_round_trip() {
         let mut vm = Vm::new(VmConfig::default());
-        for opt in [Some(-7_i64), None] {
-            let value = opt.into_vm(&mut vm);
-            assert_eq!(<Option<i64>>::from_vm(&vm, value), opt);
+        for res in [Ok(-7_i64), Err(())] {
+            let value = res.into_vm(&mut vm);
+            assert_eq!(<Result<i64, ()>>::from_vm(&vm, value), res);
         }
-        for opt in [Some(f64::NAN.to_bits()), Some(0)] {
-            let value = opt.map(f64::from_bits).into_vm(&mut vm);
+        for res in [Ok(f64::NAN.to_bits()), Ok(0), Err(3_i64)] {
+            let value = res.map(f64::from_bits).into_vm(&mut vm);
             assert_eq!(
-                <Option<f64>>::from_vm(&vm, value).map(f64::to_bits),
-                opt,
+                <Result<f64, i64>>::from_vm(&vm, value).map(f64::to_bits),
+                res,
                 "doubles keep their bits"
             );
         }
-        for opt in [Some(Some(3_i64)), Some(None), None] {
-            let value = opt.into_vm(&mut vm);
-            assert_eq!(<Option<Option<i64>>>::from_vm(&vm, value), opt);
+        for res in [Ok(Ok(3_i64)), Ok(Err(())), Err(())] {
+            let value = res.into_vm(&mut vm);
+            assert_eq!(<Result<Result<i64, ()>, ()>>::from_vm(&vm, value), res);
         }
-        let value = Some(false).into_vm(&mut vm);
-        assert_eq!(<Option<bool>>::from_vm(&vm, value), Some(false));
+        let value = Ok::<_, ()>(false).into_vm(&mut vm);
+        assert_eq!(<Result<bool, ()>>::from_vm(&vm, value), Ok(false));
     }
 }

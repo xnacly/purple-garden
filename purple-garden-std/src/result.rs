@@ -18,21 +18,21 @@ pub mod result {
     /// result.some(42)
     /// ```
     #[pg_fn(with_slots)]
-    pub fn some(inner: Slot<"T">) -> Option<Slot<"T">> {
-        Some(inner)
+    pub fn some(ok: Slot<"T">) -> Result<Slot<"T">, ()> {
+        Ok(ok)
     }
 
-    /// Returns the value `opt` holds, `default` if it is None.
+    /// Returns the value `a` holds, `default` if it is None.
     ///
     /// ## Examples
     ///
     /// ```garden
     /// import ("result" "str")
     ///
-    /// result.or(str.get("garden" 9) 0)
+    /// result.or_else(str.get("garden" 9) 0)
     /// ```
     #[pg_fn(with_slots)]
-    pub fn or(opt: Option<Slot<"T">>, default: Slot<"T">) -> Slot<"T"> {
+    pub fn or_else(opt: Result<Slot<"T">, Slot<"E">>, default: Slot<"T">) -> Slot<"T"> {
         opt.unwrap_or(default)
     }
 }
