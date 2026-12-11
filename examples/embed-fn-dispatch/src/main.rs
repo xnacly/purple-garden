@@ -16,7 +16,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     let identity_function = pg
-        .function::<(i64,), i64>("identity")
+        .function::<i64, i64>("identity")
         .expect("Wasnt able to find `identity` function");
 
     // SAFETY: one Int arg, matching identity's signature
@@ -26,12 +26,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     let dispatch_function = pg
-        .function::<(i64,), ()>("dispatch")
+        .function::<i64, ()>("dispatch")
         .expect("Wasnt able to find `dispatch` function");
 
     for i in 0..=16 {
         // prints numbers 0..=16 using purple gardens io.println
-        dispatch_function.call((i,))?;
+        dispatch_function.call(i)?;
     }
 
     Ok(())

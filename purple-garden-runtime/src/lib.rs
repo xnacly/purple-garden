@@ -30,8 +30,8 @@ pub use crate::jit_helpers::{
     jit_alloc, jit_trap_assert, jit_trap_div_zero, jit_trap_stack_overflow,
 };
 pub use crate::value::{
-    FromVm, IntoVm, PgType, Slot, Str, Value, alloc_record, copy_record, decode_record_field,
-    encode_record_field,
+    CallArgs, FromVm, IntoVm, PgType, Slot, Str, Value, alloc_record, copy_record,
+    decode_record_field, encode_record_field,
 };
 #[cfg(target_arch = "x86_64")]
 pub use crate::vm::handlers::ru16k1::jit_abort;

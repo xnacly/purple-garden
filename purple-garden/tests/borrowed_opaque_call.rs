@@ -39,7 +39,7 @@ fn checked_call_borrows_an_opaque_handle() {
         .unwrap();
 
     let cache = Store(Mutex::new(HashMap::new()));
-    let provision = program.function::<(&Store,), String>("provision").unwrap();
-    assert_eq!(provision.call((&cache,)).unwrap(), "Ada");
+    let provision = program.function::<&Store, String>("provision").unwrap();
+    assert_eq!(provision.call(&cache).unwrap(), "Ada");
     assert_eq!(cache.0.lock().unwrap()["user:42"].plan, "pro");
 }

@@ -19,13 +19,12 @@ use purple_garden_frontend::{
     diagnostic::{Diagnostic, Span},
     lex, lower, parser,
 };
+pub use purple_garden_runtime::CallArgs;
 use purple_garden_runtime::{Anomaly, BuiltinFn, Value};
 pub use purple_garden_shared::config;
 use purple_garden_shared::trace;
 use purple_garden_std::PgType;
 use purple_garden_typecheck::{FunctionType, Typechecker};
-mod rust_to_pg;
-pub use rust_to_pg::CallArgs;
 
 pub use purple_garden_macros::{GardenOpaque, GardenValue, pg_fn, pg_pkg};
 
@@ -302,9 +301,9 @@ pub struct Program<'p> {
 ///
 /// let double = {
 ///     let program = Pg::new().compile(br#"fn double(value: Int) Int { value * 2 }"#).unwrap();
-///     program.function::<(i64,), i64>("double").unwrap()
+///     program.function::<i64, i64>("double").unwrap()
 /// };
-/// double.call((21,));
+/// double.call(21);
 /// ```
 #[derive(Debug)]
 pub struct Function<'f, 'p, Args, Ret> {
@@ -452,10 +451,10 @@ impl<'p> Program<'p> {
     ///
     /// let program = Pg::new()
     ///     .compile(br#"fn identity(value: Int) Int { value }"#)?;
-    /// let identity = program.function::<(i64,), i64>("identity")?;
-    /// assert_eq!(identity.call((42,))?, 42);
+    /// let identity = program.function::<i64, i64>("identity")?;
+    /// assert_eq!(identity.call(42)?, 42);
     ///
-    /// assert!(program.function::<(i64,), i64>("not_declared").is_err());
+    /// assert!(program.function::<i64, i64>("not_declared").is_err());
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
@@ -465,9 +464,9 @@ impl<'p> Program<'p> {
     /// use purple_garden::Pg;
     ///
     /// let program = Pg::new().compile(br#"fn double(value: Int) Int { value * 2 }"#)?;
-    /// let double = program.function::<(i64,), i64>("double")?;
+    /// let double = program.function::<i64, i64>("double")?;
     /// for i in 0..4i64 {
-    ///     assert_eq!(double.call((i,))?, i * 2);
+    ///     assert_eq!(double.call(i)?, i * 2);
     /// }
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
@@ -479,7 +478,7 @@ impl<'p> Program<'p> {
     ///
     /// let program = Pg::new().compile(br#"fn add(a: Int b: Int) Int { a + b }"#)?;
     /// assert!(program.function::<(i64, i64), f64>("add").is_err());
-    /// assert!(program.function::<(i64,), i64>("add").is_err());
+    /// assert!(program.function::<i64, i64>("add").is_err());
     /// assert!(program.function::<(i64, f64), i64>("add").is_err());
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
@@ -612,7 +611,7 @@ impl<Args, Ret> Function<'_, '_, Args, Ret> {
     /// use purple_garden::{Pg, embed::Value};
     ///
     /// let program = Pg::new().compile(br#"fn identity(value: Int) Int { value }"#)?;
-    /// let identity = program.function::<(i64,), i64>("identity")?;
+    /// let identity = program.function::<i64, i64>("identity")?;
     ///
     /// // SAFETY: args match identity's signature
     /// let ret = unsafe { identity.call_unchecked(&[42i64.into()])? };
@@ -629,8 +628,8 @@ impl<Args, Ret> Function<'_, '_, Args, Ret> {
     /// Invokes the function with arguments and decodes its return value into a Rust type.
     ///
     /// Arguments are passed through [`IntoVm`](embed::IntoVm) and the result through
-    /// [`FromVm`]. Arguments are a tuple, a single argument is therefore `(T,)`. Both were checked
-    /// against the declaration by [`Program::function`].
+    /// [`FromVm`]. Arguments are `()` for none, the value itself for one and a tuple otherwise.
+    /// Both were checked against the declaration by [`Program::function`].
     ///
     /// The return value is owned: the next call may reuse what a borrowed one points into, use
     /// [`Program::run_take`] for borrowed values.
@@ -661,8 +660,19 @@ impl<Args, Ret> Function<'_, '_, Args, Ret> {
     /// import "io"
     /// fn log(value: Int) { io.println(value) }
     /// "#)?;
-    /// let log = program.function::<(i64,), ()>("log")?;
-    /// log.call((42,))?;
+    /// let log = program.function::<i64, ()>("log")?;
+    /// log.call(42)?;
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// A function without arguments is called with `()`:
+    ///
+    /// ```
+    /// use purple_garden::Pg;
+    ///
+    /// let program = Pg::new().compile(br#"fn answer() Int { 42 }"#)?;
+    /// let answer = program.function::<(), i64>("answer")?;
+    /// assert_eq!(answer.call(())?, 42);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn call(&self, args: Args) -> Result<Ret, Anomaly>
@@ -845,7 +855,7 @@ mod tests {
         ));
 
         assert!(matches!(
-            program.function::<(i64,), i64>("divide"),
+            program.function::<i64, i64>("divide"),
             Err(CallError::ArgumentCount {
                 expected: 2,
                 actual: 1

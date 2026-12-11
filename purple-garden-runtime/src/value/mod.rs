@@ -6,7 +6,7 @@ mod conversion;
 mod record;
 mod string;
 
-pub use conversion::{FromVm, IntoVm, PgType, Slot};
+pub use conversion::{CallArgs, FromVm, IntoVm, PgType, Slot};
 pub use record::{
     alloc_record, copy_record, decode_record_field, encode_record_field, record_field_ptr,
     record_field_ty,

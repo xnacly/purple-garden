@@ -62,9 +62,9 @@ let program = Pg::new().with_lib(&store::PACKAGE).compile(br#"
 
 let cache = Store(Mutex::new(HashMap::new()));
 // locate "provision" function by name and validate types
-let provision = program.function::<(&Store,), String>("provision")?;
+let provision = program.function::<&Store, String>("provision")?;
 // call function with a reference to the cache / store
-let output = provision.call((&cache,))?;
+let output = provision.call(&cache)?;
 
 assert_eq!(output, "Ada");
 assert_eq!(cache.0.lock().unwrap()["user:42"].plan, "pro");
