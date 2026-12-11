@@ -70,6 +70,8 @@ pub fn ir<'f, F: Arena + Clone + 'f, S: Allocator>(
         // Order: after const_fold, for its constants, and before imm_fold, which would turn `x * 2`
         // into an immediate multiply
         ir::arith_simplify(fun, &mut scratch);
+
+        ir::lvn(fun, &mut scratch);
         ir::imm_fold(fun, &mut scratch);
         ir::branch_cmp(fun, &mut scratch);
         // Order: after branch_cmp, it folds the BranchCmp/BranchCmpImm chains
