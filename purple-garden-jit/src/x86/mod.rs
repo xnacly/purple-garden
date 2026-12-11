@@ -385,6 +385,35 @@ fn arg_reg(class: Class, i: usize) -> Preg {
 }
 
 /// Divisors [`Lowering::div`] leaves to shifts.
+/// The Int or Bool constant `block` loads and only its return reads.
+fn returned_const<F: Allocator>(
+    func: &ir::Func<'_, F>,
+    block: &ir::Block<'_, F>,
+) -> Option<(ir::Id, i64)> {
+    let Some(ir::Terminator::Return {
+        value: Some(value), ..
+    }) = block.term
+    else {
+        return None;
+    };
+    let mut imm = None;
+    let mut used = false;
+    for instr in &block.instructions {
+        match instr {
+            ir::Instr::LoadConst { dst, value: c, .. } if dst.id == value => {
+                imm = match c {
+                    ir::Const::False => Some(0),
+                    ir::Const::True => Some(1),
+                    ir::Const::Int(i) => Some(*i),
+                    _ => None,
+                };
+            }
+            _ => func.for_each_use_of_instr(instr, |id| used |= id == value),
+        }
+    }
+    imm.filter(|_| !used).map(|imm| (value, imm))
+}
+
 fn pow2(imm: i32) -> bool {
     imm > 1 && imm.count_ones() == 1
 }
@@ -448,6 +477,8 @@ struct Lowering<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> {
     pos: u32,
     /// Set once a helper or native function is called; the prologue then aligns the stack.
     calls: bool,
+    /// An integer constant only the block's return reads, loaded straight into rax there.
+    ret_const: Option<(ir::Id, i64)>,
     unsupported: bool,
     /// Double arithmetic is only lowered to the three-operand AVX forms.
     avx: bool,
@@ -523,6 +554,7 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
             block: entry,
             pos: 0,
             calls: false,
+            ret_const: None,
             temps: [0; 2],
             unsupported: false,
             avx: std::arch::is_x86_feature_detected!("avx"),
@@ -653,7 +685,14 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
             self.block = block.id;
             self.pos = pos_at[idx] + 1;
 
+            self.ret_const = returned_const(self.func, block);
             for instruction in &block.instructions {
+                if let Some((id, _)) = self.ret_const
+                    && ir::Func::def_of(instruction) == Some(id)
+                {
+                    self.pos += 1;
+                    continue;
+                }
                 self.temps = [0; 2];
                 self.instr(instruction);
                 if self.unsupported {
@@ -1832,8 +1871,17 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
 
         match term {
             ir::Terminator::Return { value, .. } => {
+                if let Some((_, imm)) = self.ret_const {
+                    self.emit(match i32::try_from(imm) {
+                        Ok(imm) => Insn::MovImm { dst: RAX, imm },
+                        Err(_) => Insn::MovAbs {
+                            dst: RAX,
+                            imm: imm.cast_unsigned(),
+                        },
+                    });
+                }
                 // an Assert's Void value has no register, see its lowering
-                if let Some(value) = value
+                else if let Some(value) = value
                     .as_ref()
                     .filter(|&&value| self.ra.location(value).is_some())
                 {
