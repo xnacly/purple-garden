@@ -220,6 +220,30 @@ pub fn compile_func<'ir, F: Allocator, S: Allocator + Clone, N: Allocator>(
         }
     }
 
+    buffers
+        .traps
+        .sort_unstable_by_key(|&(_, helper, check)| (helper, check));
+    for refs in buffers.traps.chunk_by(|a, b| (a.1, a.2) == (b.1, b.2)) {
+        let (_, helper, check) = refs[0];
+        let stub = out.len();
+        // traps don't make a function call, the helper never returns so the stub aligns rsp
+        // itself
+        Insn::AndImm { dst: RSP, imm: -16 }.encode(out);
+        Insn::Mov { dst: RDI, src: VM }.encode(out);
+        if let Some(imm) = check {
+            Insn::MovAbs { dst: RSI, imm }.encode(out);
+        }
+        Insn::MovAbs {
+            dst: GPR_SCRATCH,
+            imm: helper,
+        }
+        .encode(out);
+        Insn::CallReg { reg: GPR_SCRATCH }.encode(out);
+        for &(rel, ..) in refs {
+            patch_rel32(out, body_at + rel, body_at + rel + 4, stub).expect("within the function");
+        }
+    }
+
     purple_garden_shared::trace!("[jit::x86] compiled {} ({} bytes)", func.name, out.len());
     Some(())
 }
@@ -268,6 +292,8 @@ pub struct Scratch<S: Allocator> {
     tail_refs: Vec<(usize, usize), S>,
     /// Body offsets of the rel32s (native calls) and the native function each calls.
     native_refs: Vec<(usize, usize), S>,
+    /// Body offsets of the rel32s (failed checks) and the helper and check each jumps to.
+    traps: Vec<(usize, u64, Option<u64>), S>,
     /// Jump and lookup tables inlined into the code, as body offsets until the function is laid
     /// out, then as offsets from its first byte.
     tables: Vec<Range<usize>, S>,
@@ -293,6 +319,7 @@ impl<S: Allocator + Clone> Scratch<S> {
             self_refs: Vec::new_in(scratch.clone()),
             tail_refs: Vec::new_in(scratch.clone()),
             native_refs: Vec::new_in(scratch.clone()),
+            traps: Vec::new_in(scratch.clone()),
             tables: Vec::new_in(scratch),
         }
     }
@@ -358,6 +385,35 @@ fn arg_reg(class: Class, i: usize) -> Preg {
 }
 
 /// Divisors [`Lowering::div`] leaves to shifts.
+/// The Int or Bool constant `block` loads and only its return reads.
+fn returned_const<F: Allocator>(
+    func: &ir::Func<'_, F>,
+    block: &ir::Block<'_, F>,
+) -> Option<(ir::Id, i64)> {
+    let Some(ir::Terminator::Return {
+        value: Some(value), ..
+    }) = block.term
+    else {
+        return None;
+    };
+    let mut imm = None;
+    let mut used = false;
+    for instr in &block.instructions {
+        match instr {
+            ir::Instr::LoadConst { dst, value: c, .. } if dst.id == value => {
+                imm = match c {
+                    ir::Const::False => Some(0),
+                    ir::Const::True => Some(1),
+                    ir::Const::Int(i) => Some(*i),
+                    _ => None,
+                };
+            }
+            _ => func.for_each_use_of_instr(instr, |id| used |= id == value),
+        }
+    }
+    imm.filter(|_| !used).map(|imm| (value, imm))
+}
+
 fn pow2(imm: i32) -> bool {
     imm > 1 && imm.count_ones() == 1
 }
@@ -421,6 +477,10 @@ struct Lowering<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> {
     pos: u32,
     /// Set once a helper or native function is called; the prologue then aligns the stack.
     calls: bool,
+    /// An integer constant only the block's return reads, loaded straight into rax there.
+    ret_const: Option<(ir::Id, i64)>,
+    /// The `(dst, offset)` of the Load after the current Index, see [`Lowering::folded_load`].
+    load_into: Option<(ir::Id, u32)>,
     unsupported: bool,
     /// Double arithmetic is only lowered to the three-operand AVX forms.
     avx: bool,
@@ -443,6 +503,7 @@ struct Lowering<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> {
     self_refs: &'a mut Vec<usize, S>,
     tail_refs: &'a mut Vec<(usize, usize), S>,
     native_refs: &'a mut Vec<(usize, usize), S>,
+    traps: &'a mut Vec<(usize, u64, Option<u64>), S>,
     tables: &'a mut Vec<Range<usize>, S>,
 }
 
@@ -471,6 +532,7 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
             self_refs,
             tail_refs,
             native_refs,
+            traps,
             tables,
         } = buffers;
         body.clear();
@@ -480,6 +542,7 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
         self_refs.clear();
         tail_refs.clear();
         native_refs.clear();
+        traps.clear();
         tables.clear();
         Self {
             func,
@@ -493,6 +556,8 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
             block: entry,
             pos: 0,
             calls: false,
+            ret_const: None,
+            load_into: None,
             temps: [0; 2],
             unsupported: false,
             avx: std::arch::is_x86_feature_detected!("avx"),
@@ -508,6 +573,7 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
             self_refs,
             tail_refs,
             native_refs,
+            traps,
             tables,
         }
     }
@@ -546,14 +612,11 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
                 base: VM,
                 offset: purple_garden_runtime::NATIVE_STACK_LIMIT_OFFSET as u32,
             });
-            let fine = encode::jump(self.out, Cond::AboveEq);
-            self.call(
+            self.trap_if(
+                Cond::Below,
                 purple_garden_runtime::jit_trap_stack_overflow as *const () as u64,
-                &[AbiArg::Reg(VM)],
                 None,
             );
-            let resume = self.out.len();
-            patch_rel32(self.out, fine, fine + 4, resume).expect("short forward jump");
         }
 
         for (i, param) in self.func.params.iter().enumerate() {
@@ -595,30 +658,69 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
         }
 
         let blocks = &self.func.blocks;
-        for (idx, block) in blocks.iter().enumerate() {
-            if block.tombstone {
-                continue;
+        // pos keeps counting in IR order, the liveness and the prealloc rows are numbered in it
+        let mut pos_at = Vec::with_capacity_in(blocks.len(), self.scratch());
+        let mut pos = self.pos;
+        for block in blocks {
+            pos_at.push(pos);
+            if !block.tombstone {
+                pos += block.instructions.len() as u32 + 2;
             }
+        }
+        // a block returning without calling is a base case, laid out last so the branches into
+        // it aren't taken
+        let entry = self.entry;
+        let cold = |block: &ir::Block<'_, F>| {
+            block.id != entry
+                && matches!(block.term, Some(ir::Terminator::Return { .. }))
+                && !block
+                    .instructions
+                    .iter()
+                    .any(|i| matches!(i, ir::Instr::Call { .. }))
+        };
+        let mut order = Vec::with_capacity_in(blocks.len(), self.scratch());
+        order.extend((0..blocks.len()).filter(|&i| !blocks[i].tombstone && !cold(&blocks[i])));
+        order.extend((0..blocks.len()).filter(|&i| !blocks[i].tombstone && cold(&blocks[i])));
+
+        for (at, &idx) in order.iter().enumerate() {
+            let block = &blocks[idx];
             self.block_offsets[block.id.0 as usize] = self.out.len();
             self.block = block.id;
-            self.pos += 1;
+            self.pos = pos_at[idx] + 1;
 
-            for instruction in &block.instructions {
+            self.ret_const = returned_const(self.func, block);
+            let mut folded = false;
+            for (i, instruction) in block.instructions.iter().enumerate() {
+                if let Some((id, _)) = self.ret_const
+                    && ir::Func::def_of(instruction) == Some(id)
+                {
+                    self.pos += 1;
+                    continue;
+                }
+                // the Index before already loaded into this Load's dst
+                if std::mem::take(&mut folded) {
+                    if let Some(dst) = ir::Func::def_of(instruction) {
+                        self.spill(dst);
+                    }
+                    self.pos += 1;
+                    continue;
+                }
                 self.temps = [0; 2];
+                self.load_into = self.folded_load(instruction, block.instructions.get(i + 1));
+                folded = self.load_into.is_some();
                 self.instr(instruction);
                 if self.unsupported {
                     return None;
                 }
-                if let Some(dst) = ir::Func::def_of(instruction) {
+                if let Some(dst) = ir::Func::def_of(instruction)
+                    && !folded
+                {
                     self.spill(dst);
                 }
                 self.pos += 1;
             }
 
-            let next = blocks[idx + 1..]
-                .iter()
-                .find(|b| !b.tombstone)
-                .map(|b| b.id);
+            let next = order.get(at + 1).map(|&i| blocks[i].id);
             self.temps = [0; 2];
             self.term(block.term.as_ref(), next);
             if self.unsupported {
@@ -629,6 +731,31 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
 
         self.patch_jumps();
         (!self.unsupported).then_some(self.calls)
+    }
+
+    /// The `(dst, offset)` of `next` if it is a Load and the only use of `index`'s address, so
+    /// the Index loads the element itself.
+    fn folded_load(
+        &self,
+        index: &ir::Instr<'ir>,
+        next: Option<&ir::Instr<'ir>>,
+    ) -> Option<(ir::Id, u32)> {
+        let (
+            ir::Instr::Index { dst, .. },
+            Some(ir::Instr::Load {
+                dst: load,
+                base,
+                offset,
+                ..
+            }),
+        ) = (index, next)
+        else {
+            return None;
+        };
+        (*base == dst.id
+            && self.liveness[dst.id.0 as usize].1 == self.pos + 1
+            && *offset <= i32::MAX as u32 - 8)
+            .then_some((load.id, *offset))
     }
 
     fn emit(&mut self, insn: Insn) {
@@ -1188,6 +1315,15 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
                 let dst = self.gpr(dst);
 
                 match op {
+                    // a three operand add, unlike add lea sets no flags, nothing reads them
+                    BinOp::IAdd | BinOp::ISub if dst != lhs && imm != i32::MIN => {
+                        let disp = if *op == BinOp::ISub { -imm } else { imm };
+                        self.emit(Insn::LeaMem {
+                            dst,
+                            base: lhs,
+                            offset: disp as u32,
+                        });
+                    }
                     BinOp::IAdd | BinOp::ISub | BinOp::IAnd => {
                         if dst != lhs {
                             self.emit(Insn::Mov { dst, src: lhs });
@@ -1220,7 +1356,11 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
                         self.emit(Insn::ImulImm { dst, src: lhs, imm });
                     }
                     BinOp::IDiv | BinOp::IMod if imm == 0 => {
-                        self.trap_div_zero();
+                        self.trap_if(
+                            Cond::Always,
+                            purple_garden_runtime::jit_trap_div_zero as *const () as u64,
+                            None,
+                        );
                     }
                     BinOp::IDiv | BinOp::IMod => {
                         // Shifts round down, division truncates: bias a negative x by imm - 1
@@ -1410,11 +1550,11 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
                             );
                         } else {
                             self.emit(Insn::Test { lhs: rhs, rhs });
-                            let nonzero = encode::jump(self.out, Cond::NotZero);
-                            self.trap_div_zero();
-                            let resume = self.out.len();
-                            patch_rel32(self.out, nonzero, nonzero + 4, resume)
-                                .expect("short forward jump");
+                            self.trap_if(
+                                Cond::Zero,
+                                purple_garden_runtime::jit_trap_div_zero as *const () as u64,
+                                None,
+                            );
                         }
                         self.div(*op, dst.id, lhs, Divisor::Reg(rhs));
                     }
@@ -1663,15 +1803,11 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
                             lhs: cond,
                             rhs: cond,
                         });
-                        let holds = encode::jump(self.out, Cond::NotZero);
-                        self.call(
+                        self.trap_if(
+                            Cond::Zero,
                             purple_garden_runtime::jit_trap_assert as *const () as u64,
-                            &[AbiArg::Reg(VM), AbiArg::Imm(*check as u64)],
-                            None,
+                            Some(*check as u64),
                         );
-                        let resume = self.out.len();
-                        patch_rel32(self.out, holds, holds + 4, resume)
-                            .expect("short forward jump");
                         // a Void value is never read, we dont reserve a reg
                         return;
                     }
@@ -1731,41 +1867,55 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
                     offset: 0,
                 });
                 // idx < u(len)
-                let fine = encode::jump(self.out, Cond::Below);
-                self.call(
+                self.trap_if(
+                    Cond::AboveEq,
                     purple_garden_runtime::jit_trap_assert as *const () as u64,
-                    &[AbiArg::Reg(VM), AbiArg::Imm(Check::InBounds as u64)],
-                    None,
+                    Some(Check::InBounds as u64),
                 );
-                let resume = self.out.len();
-                patch_rel32(self.out, fine, fine + 4, resume).expect("short forward jmp");
 
-                let dst = self.def(dst);
-                let dst = self.gpr(dst);
-                if spacing_between_elements.is_power_of_two() && spacing_between_elements <= 8 {
-                    // lea dst, [base + idx*spacing_between_elements + 8]
-                    self.emit(Insn::LeaScaled {
-                        dst,
-                        base,
-                        index: idx,
-                        scale: spacing_between_elements.trailing_zeros() as u8,
-                        disp: 8,
-                    });
+                let (index, scale) = if spacing_between_elements.is_power_of_two()
+                    && spacing_between_elements <= 8
+                {
+                    (idx, spacing_between_elements.trailing_zeros() as u8)
                 } else {
-                    // imul rax, idx, stride ; lea dst, [base + rax + 8]
                     self.emit(Insn::ImulImm {
                         dst: GPR_SCRATCH,
                         src: idx,
                         imm: spacing_between_elements as i32,
                     });
-                    self.emit(Insn::LeaScaled {
-                        dst,
-                        base,
-                        index: GPR_SCRATCH,
-                        scale: 0,
-                        disp: 8,
-                    });
-                }
+                    (GPR_SCRATCH, 0)
+                };
+                // [base + index*scale + 8] is the element, the length comes first
+                let insn = match self.load_into.take() {
+                    None => {
+                        let dst = self.def(dst);
+                        let dst = self.gpr(dst);
+                        Insn::LeaScaled {
+                            dst,
+                            base,
+                            index,
+                            scale,
+                            disp: 8,
+                        }
+                    }
+                    Some((load, offset)) => match self.def_id(load) {
+                        Preg::Gpr(dst) => Insn::LoadScaled {
+                            dst: Reg(dst),
+                            base,
+                            index,
+                            scale,
+                            disp: 8 + offset,
+                        },
+                        Preg::Fpr(dst) => Insn::LoadScaledSd {
+                            dst: Xmm(dst),
+                            base,
+                            index,
+                            scale,
+                            disp: 8 + offset,
+                        },
+                    },
+                };
+                self.emit(insn);
             }
             _ => bail!(self, "unsupported instruction {i:?}"),
         }
@@ -1779,8 +1929,17 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
 
         match term {
             ir::Terminator::Return { value, .. } => {
+                if let Some((_, imm)) = self.ret_const {
+                    self.emit(match i32::try_from(imm) {
+                        Ok(imm) => Insn::MovImm { dst: RAX, imm },
+                        Err(_) => Insn::MovAbs {
+                            dst: RAX,
+                            imm: imm.cast_unsigned(),
+                        },
+                    });
+                }
                 // an Assert's Void value has no register, see its lowering
-                if let Some(value) = value
+                else if let Some(value) = value
                     .as_ref()
                     .filter(|&&value| self.ra.location(value).is_some())
                 {
@@ -2510,14 +2669,11 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
         self.take_result(dst, ret, saves);
     }
 
-    /// Raise the trap, the helper leaves native code through `jit_abort`:
-    /// nothing live needs to survive the call.
-    fn trap_div_zero(&mut self) {
-        self.call(
-            purple_garden_runtime::jit_trap_div_zero as *const () as u64,
-            &[AbiArg::Reg(VM)],
-            None,
-        );
+    /// Jump to a stub after the function calling `helper(vm, check)` if `cond` holds, so the
+    /// passing check falls through.
+    fn trap_if(&mut self, cond: Cond, helper: u64, check: Option<u64>) {
+        let rel = encode::jump(self.out, cond);
+        self.traps.push((rel, helper, check));
     }
 
     /// SysV call to the helper at `addr`. The VM base lives in callee saved `rbx`, so it survives
