@@ -43,6 +43,9 @@ pub struct Typechecker<'a, 't, B: Arena, S: Allocator> {
     libs: Vec<&'t Pkg>,
     stdlib: &'t [Pkg],
     diagnostics: Vec<Diagnostic>,
+    /// Declared return type of the function being checked, `None` outside of one. `try` returns
+    /// its Err through it.
+    ret: Option<Type<'t>>,
 }
 
 type Overloads<'a, 't, S> = Map<&'t str, Vec<FunctionType<'t>, &'a S>, &'a S>;
@@ -60,6 +63,7 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
             libs: Vec::new(),
             stdlib: pstd::STD,
             diagnostics: Vec::new(),
+            ret: None,
             arena,
             scratch,
         };
@@ -412,12 +416,28 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
         }
     }
 
-    fn block_type(&mut self, nodes: &[NodeId]) -> TcType {
-        let mut last_type = TcType::Known(self.void);
-        for &node in nodes {
-            last_type = self.node(node);
+    /// The last node of `nodes` is the block's value, so only it is checked against `expected`
+    fn block_type(&mut self, nodes: &[NodeId], expected: Option<Type<'t>>) -> TcType {
+        let Some((&last, init)) = nodes.split_last() else {
+            return TcType::Known(self.void);
+        };
+        for &node in init {
+            self.node(node);
         }
-        last_type
+        self.node_expecting(last, expected)
+    }
+
+    /// Types `args` against the parameter types of a call target that has exactly one signature
+    /// without slots, so `Ok` and `Err` arguments take the other side of their Result from it
+    fn call_args(&mut self, args: &[NodeId], params: Option<&'t [(&'t str, Type<'t>)]>) -> bool {
+        let mut poisoned = false;
+        for (i, &arg) in args.iter().enumerate() {
+            let expected = params.and_then(|params| params.get(i)).map(|&(_, ty)| ty);
+            if self.node_expecting(arg, expected).known().is_none() {
+                poisoned = true;
+            }
+        }
+        poisoned
     }
 
     fn resolve_pkg_call(
@@ -451,12 +471,15 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
         };
         let inner_name = name.text(self.ast.src);
 
-        let mut args_poisoned = false;
-        for &arg in args {
-            if self.node(arg).known().is_none() {
-                args_poisoned = true;
-            }
-        }
+        let params = self
+            .packages
+            .get(pkg_name)
+            .and_then(|pkg| pkg.get(inner_name))
+            .and_then(|candidates| match candidates.as_slice() {
+                [fun] if !fun.with_slots => Some(fun.args),
+                _ => None,
+            });
+        let args_poisoned = self.call_args(args, params);
 
         let Some(pkg) = self.packages.get(pkg_name) else {
             let err = self.missing_package_error(pkg_name, pkg_tok);
@@ -546,9 +569,8 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
         };
         let inner_name = name.text(self.ast.src);
 
-        for &arg in args {
-            self.node(arg);
-        }
+        let params = self.functions.get(inner_name).map(|fun| fun.args);
+        self.call_args(args, params);
 
         let Some(fun) = self.functions.get(inner_name) else {
             self.report(Diagnostic::at_token(
@@ -671,6 +693,12 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
     }
 
     fn node(&mut self, node_id: NodeId) -> TcType {
+        self.node_expecting(node_id, None)
+    }
+
+    /// `expected` is the type the consumer of `node_id` wants, only `Ok`, `Err` and the branches
+    /// of a `match` use it, every other node is typed bottom up and checked by its consumer.
+    fn node_expecting(&mut self, node_id: NodeId, expected: Option<Type<'t>>) -> TcType {
         let node = self.ast.node(node_id);
         if let Some(known) = self.already_checked(node_id) {
             return known;
@@ -915,7 +943,10 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
                 );
                 self.functions.insert(inner_name, f_type);
 
-                if let Some(computed_ret) = self.block_type(body).known()
+                let outer_ret = self.ret.replace(ret);
+                let computed_ret = self.block_type(body, Some(ret)).known();
+                self.ret = outer_ret;
+                if let Some(computed_ret) = computed_ret
                     && self.ty(computed_ret) != &ret
                 {
                     let err = Diagnostic::at_token(
@@ -1032,14 +1063,14 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
                         self.report(err);
                     }
 
-                    if let Some(branch_return_type) = self.block_type(body).known() {
+                    if let Some(branch_return_type) = self.block_type(body, expected).known() {
                         branch_types[i] = Some((condition_token, branch_return_type));
                     }
                 }
 
                 // we simply use the default branches type as the canonical type of the match, its
                 // the easiest way to deal with this
-                let Some(first_type) = self.block_type(default.1).known() else {
+                let Some(first_type) = self.block_type(default.1, expected).known() else {
                     return TcType::Poison;
                 };
 
@@ -1102,7 +1133,86 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
                 self.register_extern(node_id);
                 self.alias(*id, self.void)
             }
+            Node::Ok { id, src, value } | Node::Err { id, src, value } => {
+                self.variant(*id, src, *value, expected)
+            }
+            Node::Try { id, src, rhs } => {
+                let Some(rhs) = self.node(*rhs).known() else {
+                    return TcType::Poison;
+                };
+                let &Type::Result(ok, err) = self.ty(rhs) else {
+                    let err = Diagnostic::at_token(
+                        format!("`try` requires a Result, got {}", self.ty(rhs)),
+                        src,
+                    );
+                    self.report(err);
+                    return TcType::Poison;
+                };
+                match self.ret {
+                    Some(Type::Result(_, ret_err)) if ret_err == err => {}
+                    Some(ret @ Type::Result(..)) => {
+                        self.report(Self::try_err_mismatch(src, err, &ret))
+                    }
+                    Some(ret) => self.report(Diagnostic::at_token(
+                        format!(
+                            "`try` can only return from a function returning a Result, not {ret}"
+                        ),
+                        src,
+                    )),
+                    None => self.report(Diagnostic::at_token(
+                        "`try` can only be used inside a function",
+                        src,
+                    )),
+                }
+                self.set_known(*id, *ok)
+            }
         }
+    }
+
+    /// `Ok(value)` or `Err(value)`, the other side of the Result comes from `expected`, without an
+    /// expected Result it is Void
+    fn variant(
+        &mut self,
+        id: usize,
+        src: &lex::Token,
+        value: Option<NodeId>,
+        expected: Option<Type<'t>>,
+    ) -> TcType {
+        let is_ok = src.t == lex::Type::Ok;
+        let expected = match expected {
+            Some(Type::Result(ok, err)) => Some((ok, err)),
+            _ => None,
+        };
+        let want = expected.map(|(ok, err)| if is_ok { *ok } else { *err });
+
+        let payload = match value {
+            Some(value) => match self.node_expecting(value, want).known() {
+                Some(ty) => *self.ty(ty),
+                None => return TcType::Poison,
+            },
+            None => Type::Void,
+        };
+
+        let Some((ok, err)) = expected else {
+            let payload = self.arena.alloc(payload);
+            let other = self.arena.alloc(Type::Void);
+            let ty = if is_ok {
+                Type::Result(payload, other)
+            } else {
+                Type::Result(other, payload)
+            };
+            return self.set_known(id, ty);
+        };
+
+        let want = if is_ok { ok } else { err };
+        if *want != payload && !payload.contains_unknown() {
+            let at = value
+                .and_then(|value| self.ast.span(value))
+                .unwrap_or_else(|| Span::from_token(src));
+            let err = Self::variant_mismatch(src, &Type::Result(ok, err), want, &payload, at);
+            self.report(err);
+        }
+        self.set_known(id, Type::Result(ok, err))
     }
 }
 
@@ -1699,5 +1809,118 @@ mod tests {
             vec!["`first` expected r:Record<a: Int b: Str>, got r:Record<a: Int b: Int> instead"]
         );
         assert_eq!(root_type(&ast, &out, 1), Some(Type::Int));
+    }
+
+    fn result(ok: Type<'static>, err: Type<'static>) -> Type<'static> {
+        Type::Result(leak(ok), leak(err))
+    }
+
+    #[test]
+    fn ok_and_err_without_an_expected_result_default_the_other_side_to_void() {
+        let (ast, out) = check(b"Ok(10)\nErr(10)\nOk()\nErr()");
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+        assert_eq!(
+            root_type(&ast, &out, 0),
+            Some(result(Type::Int, Type::Void))
+        );
+        assert_eq!(
+            root_type(&ast, &out, 1),
+            Some(result(Type::Void, Type::Int))
+        );
+        assert_eq!(
+            root_type(&ast, &out, 2),
+            Some(result(Type::Void, Type::Void))
+        );
+        assert_eq!(
+            root_type(&ast, &out, 3),
+            Some(result(Type::Void, Type::Void))
+        );
+    }
+
+    #[test]
+    fn ok_and_err_take_the_other_side_from_the_return_type() {
+        let (_, out) = check(
+            b"fn f(x: Str) Result<Str Str> { match { x == \"\" { Err(\"empty\") } { Ok(x) } } }\nfn g() Result<Int> { Err() }",
+        );
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+    }
+
+    #[test]
+    fn err_payload_must_match_a_void_error() {
+        let (_, out) =
+            check(b"fn f(x: Str) Result<Str> { match { x == \"\" { Err(\"empty\") } { Ok(x) } } }");
+        assert_eq!(
+            messages(&out),
+            vec!["`Err` of Result<Str> expected Void, got Str instead"]
+        );
+        assert_eq!(
+            out.diagnostics[0].notes,
+            ["Result<Str> is Result<Str Void>"]
+        );
+    }
+
+    #[test]
+    fn ok_payload_must_match_the_expected_result() {
+        let (_, out) = check(b"fn f() Result<Int Str> { Ok(\"s\") }");
+        assert_eq!(
+            messages(&out),
+            vec!["`Ok` of Result<Int Str> expected Int, got Str instead"]
+        );
+    }
+
+    #[test]
+    fn nested_variants_take_the_inner_expected_result() {
+        let (_, out) = check(b"fn f() Result<Result<Int> Str> { Ok(Err()) }");
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+    }
+
+    #[test]
+    fn call_arguments_pass_their_parameter_type_to_variants() {
+        let (_, out) =
+            check(b"fn f(r: Result<Int Str>) Int { 1 }\nf(Err(\"x\"))\nf(Ok(1))\nf(Ok(\"s\"))");
+        assert_eq!(
+            messages(&out),
+            vec!["`Ok` of Result<Int Str> expected Int, got Str instead"]
+        );
+    }
+
+    #[test]
+    fn generic_result_parameters_bind_a_void_error() {
+        let (ast, out) = check(b"import \"result\"\nresult.or_else(Ok(1) 0)");
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+        assert_eq!(root_type(&ast, &out, 1), Some(Type::Int));
+    }
+
+    #[test]
+    fn try_unwraps_the_ok_type() {
+        let (_, out) = check(
+            b"import \"str\"\nfn f(s: Str) Result<Int> { let b = try str.get(s 0)\nOk(b + 1) }",
+        );
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+    }
+
+    #[test]
+    fn try_requires_the_same_error_type() {
+        let (_, out) =
+            check(b"import \"str\"\nfn f(s: Str) Result<Int Str> { Ok(try str.get(s 0)) }");
+        assert_eq!(
+            messages(&out),
+            vec!["`try` returns an error of type Void, but the function returns Result<Int Str>"]
+        );
+    }
+
+    #[test]
+    fn try_outside_a_result_function_reports_error() {
+        let (_, out) = check(
+            b"import \"str\"\ntry str.get(\"s\" 0)\nfn f() Int { try str.get(\"s\" 0) }\nfn g() Result<Int> { try 1 }",
+        );
+        assert_eq!(
+            messages(&out),
+            vec![
+                "`try` can only be used inside a function",
+                "`try` can only return from a function returning a Result, not Int",
+                "`try` requires a Result, got Int",
+            ]
+        );
     }
 }

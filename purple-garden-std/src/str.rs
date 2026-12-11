@@ -64,7 +64,7 @@ pub mod str {
         s.len() as i64
     }
 
-    /// Returns the byte at `index` as an `Int`, None if `index` is out of bounds.
+    /// Returns the byte at `index` as an `Int`, Err if `index` is out of bounds.
     ///
     /// ## Examples
     ///
@@ -73,12 +73,15 @@ pub mod str {
     ///
     /// str.get("garden" 0)
     /// ```
-    pub fn get(s: &str, index: i64) -> Option<i64> {
-        let index = usize::try_from(index).ok()?;
-        s.as_bytes().get(index).map(|&byte| i64::from(byte))
+    pub fn get(s: &str, index: i64) -> Result<i64, ()> {
+        let index = usize::try_from(index).map_err(drop)?;
+        s.as_bytes()
+            .get(index)
+            .map(|&byte| i64::from(byte))
+            .ok_or(())
     }
 
-    /// Returns the substring from byte offset `start` up to but not including `end`, None if the
+    /// Returns the substring from byte offset `start` up to but not including `end`, Err if the
     /// range is out of bounds or not on utf-8 boundaries.
     ///
     /// ## Examples
@@ -89,12 +92,17 @@ pub mod str {
     /// str.slice("garden" 0 3)
     /// ```
     #[purple_garden_macros::pg_fn(unsafe)]
-    pub fn slice(vm: &mut purple_garden_runtime::Vm, s: Str, start: i64, end: i64) -> Option<Str> {
+    pub fn slice(
+        vm: &mut purple_garden_runtime::Vm,
+        s: Str,
+        start: i64,
+        end: i64,
+    ) -> Result<Str, ()> {
         let s = s.as_str();
-        let start = usize::try_from(start).ok()?;
-        let end = usize::try_from(end).ok()?;
-        let slice = s.get(start..end)?;
-        Some(Str::new(vm, slice))
+        let start = usize::try_from(start).map_err(drop)?;
+        let end = usize::try_from(end).map_err(drop)?;
+        let slice = s.get(start..end).ok_or(())?;
+        Ok(Str::new(vm, slice))
     }
 
     /// Converts an `Int` to `Str`.

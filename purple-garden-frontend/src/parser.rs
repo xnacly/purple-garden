@@ -480,6 +480,8 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
     ///     atom |
     ///     ident |
     ///     "(" expr ")" |
+    ///     ("Ok" | "Err") "(" prefix? ")" |
+    ///     "try" expr |
     ///     prefix-op expr |
     ///     expr postfix-op |
     ///     expr infix-op expr |
@@ -555,6 +557,31 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
                 let rhs = self.parse_expr(rbp)?;
                 let id = self.next_id();
                 self.push_node(Node::Unary { id, op, rhs })
+            }
+            Type::Ok | Type::Err => {
+                let src = *self.cur();
+                self.advance()?;
+                self.expect(Type::BraceLeft)?;
+                let value = if self.cur().t == Type::BraceRight {
+                    None
+                } else {
+                    Some(self.parse_prefix()?)
+                };
+                self.expect(Type::BraceRight)?;
+                let id = self.next_id();
+                if src.t == Type::Ok {
+                    self.push_node(Node::Ok { id, src, value })
+                } else {
+                    self.push_node(Node::Err { id, src, value })
+                }
+            }
+            Type::Try => {
+                let src = *self.cur();
+                let rbp = Self::prefix_binding_power(&self.cur().t);
+                self.advance()?;
+                let rhs = self.parse_expr(rbp)?;
+                let id = self.next_id();
+                self.push_node(Node::Try { id, src, rhs })
             }
             _ => {
                 return Err(Diagnostic::at_token(
@@ -677,9 +704,9 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
     }
 
     fn prefix_binding_power(op: &Type) -> u8 {
-        // TODO: add !<expr>,?<expr>, the latter being the try operator
+        // TODO: add !<expr>
         match op {
-            Type::Plus | Type::Minus => 11,
+            Type::Plus | Type::Minus | Type::Try => 11,
             _ => unreachable!(),
         }
     }
@@ -701,8 +728,8 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
         })
     }
 
-    /// type = atom-type | "Foreign" "<" ident ">" | "Option" "<" type ">" | "Array" "<" type ">" |
-    /// "Record" "<" (ident ":" type)* ">"
+    /// type = atom-type | "Foreign" "<" ident ">" | "Result" "<" type type? ">" |
+    /// "Array" "<" type ">" | "Record" "<" (ident ":" type)* ">"
     fn parse_type(&mut self) -> Result<TypeExprId, Diagnostic> {
         let Token { t, .. } = self.cur();
         Ok(match t {
@@ -724,19 +751,24 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
                 self.expect(Type::GreaterThan)?;
                 self.push_type(TypeExpr::Foreign(inner))
             }
-            // Optionals: Option<type>
-            Type::Option => {
+            // Result<ok> or Result<ok err>
+            Type::Result => {
                 self.advance()?;
                 self.expect(Type::LessThan)?;
                 if self.cur().t == Type::GreaterThan {
                     return Err(Diagnostic::at_token(
-                        "Expected a type after `Option<`",
+                        "Expected a type after `Result<`",
                         &self.cur,
                     ));
                 }
-                let inner = self.parse_type()?;
+                let ok = self.parse_type()?;
+                let err = if self.cur().t == Type::GreaterThan {
+                    None
+                } else {
+                    Some(self.parse_type()?)
+                };
                 self.expect(Type::GreaterThan)?;
-                self.push_type(TypeExpr::Option(inner))
+                self.push_type(TypeExpr::Result { ok, err })
             }
             Type::Array => {
                 self.advance()?;
@@ -768,7 +800,7 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
             }
             _ => {
                 return Err(Diagnostic::at_token(
-                    "Bad type, expected one of: Str, Int, Double, Bool, Void, Foreign<name>, Option<type>, Array<type> or Record<field: type>",
+                    "Bad type, expected one of: Str, Int, Double, Bool, Void, Foreign<name>, Result<type>, Result<type type>, Array<type> or Record<field: type>",
                     self.cur(),
                 ));
             }
@@ -811,13 +843,16 @@ mod tests {
     }
 
     table_parse_types! {
-        parse_types_option,
-        (int,"Option<Int>", "Option<Int>")
-        (double,"Option<Double>", "Option<Double>")
-        (str,"Option<Str>", "Option<Str>")
-        (bool,"Option<Bool>", "Option<Bool>")
-        (void,"Option<Void>", "Option<Void>")
-        (double_wrapped,"Option<Option<Void>>", "Option<Option<Void>>")
+        parse_types_result,
+        (int,"Result<Int>", "Result<Int>")
+        (double,"Result<Double>", "Result<Double>")
+        (str,"Result<Str>", "Result<Str>")
+        (bool,"Result<Bool>", "Result<Bool>")
+        (void,"Result<Void>", "Result<Void>")
+        (double_wrapped,"Result<Result<Void>>", "Result<Result<Void>>")
+        (with_err,"Result<Int Str>", "Result<Int Str>")
+        (explicit_void_err,"Result<Int Void>", "Result<Int Void>")
+        (nested_with_errs,"Result<Result<Int Str> Array<Str>>", "Result<Result<Int Str> Array<Str>>")
     }
 
     table_parse_types! {
@@ -840,7 +875,7 @@ mod tests {
         (empty, "Record<>", "Record<>")
         (fields, "Record<name: Str age: Int>", "Record<name: Str age: Int>")
         (nested, "Record<name: Str job: Record<title: Str since: Int>>", "Record<name: Str job: Record<title: Str since: Int>>")
-        (generic_fields, "Record<names: Array<Str> maybe_age: Option<Int>>", "Record<names: Array<Str> maybe_age: Option<Int>>")
+        (generic_fields, "Record<names: Array<Str> maybe_age: Result<Int>>", "Record<names: Array<Str> maybe_age: Result<Int>>")
     }
 
     #[test]
@@ -853,12 +888,21 @@ mod tests {
     }
 
     #[test]
-    fn empty_option_has_specific_error() {
+    fn empty_result_has_specific_error() {
         let arena = BumpAlloc::new();
-        let l = Lexer::new(b"Option<>");
+        let l = Lexer::new(b"Result<>");
         let mut p = Parser::new(l, &arena, &Global);
         let err = p.parse_type().unwrap_err();
-        assert_eq!(err.message, "Expected a type after `Option<`");
+        assert_eq!(err.message, "Expected a type after `Result<`");
+    }
+
+    #[test]
+    fn result_takes_at_most_two_types() {
+        let arena = BumpAlloc::new();
+        let l = Lexer::new(b"Result<Int Str Bool>");
+        let mut p = Parser::new(l, &arena, &Global);
+        let err = p.parse_type().unwrap_err();
+        assert_eq!(err.message, "Expected `GreaterThan`, got Bool(Bool)");
     }
 
     #[test]
@@ -1162,5 +1206,35 @@ mod tests {
             panic!("expected field access");
         };
         assert!(matches!(ast.node(*target), Node::Atom { .. }));
+    }
+
+    #[test]
+    fn ok_and_err_wrap_an_optional_value() {
+        let ast = roots(b"Ok(1)\nErr()\nErr(\"s\" )\nOk(match { { 1 } })");
+        assert_eq!(
+            ast.to_string(),
+            "(Ok\n  1\n)\n(Err)\n(Err\n  \"s\"\n)\n(Ok\n  (match\n    (default\n      1\n    )\n  )\n)\n"
+        );
+    }
+
+    #[test]
+    fn try_binds_like_a_prefix_operator() {
+        let ast = roots(b"try a.b(1) + 2");
+        let Node::Bin { lhs, .. } = ast.node(ast.roots[0]) else {
+            panic!("expected try to bind tighter than +");
+        };
+        let Node::Try { rhs, .. } = ast.node(*lhs) else {
+            panic!("expected try");
+        };
+        assert!(matches!(ast.node(*rhs), Node::Call { .. }));
+    }
+
+    #[test]
+    fn ok_requires_parens() {
+        let arena = BumpAlloc::new();
+        let err = Parser::new(Lexer::new(b"Ok 1"), &arena, &Global)
+            .parse()
+            .unwrap_err();
+        assert_eq!(err.message, "Expected `BraceLeft`, got 1(I(\"1\"))");
     }
 }

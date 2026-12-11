@@ -19,7 +19,7 @@ pub mod embed {
 mod bit;
 mod io;
 mod math;
-mod opt;
+mod result;
 mod str;
 mod testing;
 mod r#unsafe;
@@ -81,7 +81,7 @@ pub static SAFE_STD: &[Pkg] = &[
     bit::PACKAGE,
     io::PACKAGE,
     math::PACKAGE,
-    opt::PACKAGE,
+    result::PACKAGE,
     str::PACKAGE,
     testing::PACKAGE,
 ];
@@ -90,7 +90,7 @@ pub static STD: &[Pkg] = &[
     bit::PACKAGE,
     io::PACKAGE,
     math::PACKAGE,
-    opt::PACKAGE,
+    result::PACKAGE,
     str::PACKAGE,
     testing::PACKAGE,
     r#unsafe::PACKAGE,

@@ -263,6 +263,57 @@ define_keywords! {
                 "```"
             )
         },
+        Ok => {
+            name: "Ok",
+            kind: "keyword",
+            doc: concat!(
+                "Wraps a value as the success of a Result, `Ok()` for a Void one. The error type \
+                 comes from where the Result is expected, Void otherwise.\n\n",
+                "## Examples:\n\n",
+                "```garden\n",
+                "fn parse_digit(c:Int) Result<Int Str> {\n",
+                "    match {\n",
+                "        c < 48 | c > 57 { Err(\"not a digit\") }\n",
+                "        { Ok(c - 48) }\n",
+                "    }\n",
+                "}\n",
+                "```"
+            )
+        },
+        Err => {
+            name: "Err",
+            kind: "keyword",
+            doc: concat!(
+                "Wraps a value as the failure of a Result, `Err()` for a Void one. The success \
+                 type comes from where the Result is expected, Void otherwise.\n\n",
+                "## Examples:\n\n",
+                "```garden\n",
+                "fn non_empty(s:Str) Result<Str> {\n",
+                "    match {\n",
+                "        s == \"\" { Err() }\n",
+                "        { Ok(s) }\n",
+                "    }\n",
+                "}\n",
+                "```"
+            )
+        },
+        Try => {
+            name: "try",
+            kind: "keyword",
+            doc: concat!(
+                "Unwraps the value of an Ok, or returns the Err from the enclosing function, \
+                 which has to return a Result with the same error type.\n\n",
+                "## Examples:\n\n",
+                "```garden\n",
+                "import \"str\"\n",
+                "\n",
+                "fn first_byte(s:Str) Result<Int> {\n",
+                "    let b = try str.get(s 0)\n",
+                "    Ok(b + 1)\n",
+                "}\n",
+                "```"
+            )
+        },
         True => {
             name: "true",
             kind: "literal",
@@ -378,13 +429,16 @@ define_keywords! {
                 "```"
             )
         },
-        Option => {
-            name: "Option",
+        Result => {
+            name: "Result",
             doc: concat!(
-                "A type that can either contain a value or be empty.\n\n",
+                "A type that represents either success (Ok(T)) or hold the cause of failure (Err(E)). \n\n",
+                "If E is omitted, it is considered to be Void",
                 "## Examples:\n\n",
                 "```garden\n",
-                "fn maybe_name() Option<Str> {}\n",
+                "fn fallible() Result<Str Str> {}\n",
+                "let good_result = Ok(10)",
+                "let bad_result = Err(10)",
                 "```"
             )
         },

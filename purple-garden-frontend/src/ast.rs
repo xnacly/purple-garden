@@ -48,9 +48,13 @@ impl<'src, 'ast> Ast<'src, 'ast> {
                 Span::from_token(op),
                 self.span(*rhs)?,
             ])),
-            Node::Unary { op, rhs, .. } => {
+            Node::Unary { op, rhs, .. } | Node::Try { src: op, rhs, .. } => {
                 Some(Self::cover_spans(&[Span::from_token(op), self.span(*rhs)?]))
             }
+            Node::Ok { src, value, .. } | Node::Err { src, value, .. } => Some(match value {
+                Some(value) => Self::cover_spans(&[Span::from_token(src), self.span(*value)?]),
+                None => Span::from_token(src),
+            }),
             Node::Let { name, rhs, .. } => Some(Self::cover_spans(&[
                 Span::from_token(name),
                 self.span(*rhs)?,
@@ -149,7 +153,10 @@ impl<'src, 'ast> Ast<'src, 'ast> {
         Some(match self.node(id) {
             Node::Atom { raw, .. } | Node::Ident { name: raw, .. } => raw.start,
             Node::Bin { lhs, op, .. } => self.node_start(*lhs).unwrap_or(op.start),
-            Node::Unary { op, .. } => op.start,
+            Node::Unary { op: src, .. }
+            | Node::Ok { src, .. }
+            | Node::Err { src, .. }
+            | Node::Try { src, .. } => src.start,
             Node::Array { members, .. } => {
                 members.first().and_then(|&node| self.node_start(node))?
             }
@@ -177,7 +184,7 @@ impl<'src, 'ast> Ast<'src, 'ast> {
     pub fn type_token(&self, id: TypeExprId) -> &Token<'src> {
         match self.ty(id) {
             TypeExpr::Atom(token) | TypeExpr::Foreign(token) => token,
-            TypeExpr::Option(inner) | TypeExpr::Array(inner) => self.type_token(*inner),
+            TypeExpr::Result { ok: inner, .. } | TypeExpr::Array(inner) => self.type_token(*inner),
             TypeExpr::Record { src, .. } => src,
         }
     }
@@ -295,6 +302,27 @@ pub enum Node<'src, 'ast> {
         index: NodeId,
     },
 
+    /// Ok(<value>), `value` is `None` for `Ok()`
+    Ok {
+        id: usize,
+        src: Token<'src>,
+        value: Option<NodeId>,
+    },
+
+    /// Err(<value>), `value` is `None` for `Err()`
+    Err {
+        id: usize,
+        src: Token<'src>,
+        value: Option<NodeId>,
+    },
+
+    /// try <rhs>
+    Try {
+        id: usize,
+        src: Token<'src>,
+        rhs: NodeId,
+    },
+
     /// <lhs> as <rhs>
     Cast {
         id: usize,
@@ -373,7 +401,10 @@ impl Node<'_, '_> {
             | Node::Extern { id, .. }
             | Node::Record { id, .. }
             | Node::Field { id, .. }
-            | Node::Index { id, .. } => *id,
+            | Node::Index { id, .. }
+            | Node::Ok { id, .. }
+            | Node::Err { id, .. }
+            | Node::Try { id, .. } => *id,
         }
     }
 }
@@ -382,7 +413,11 @@ impl Node<'_, '_> {
 pub enum TypeExpr<'src, 'ast> {
     Atom(Token<'src>),
     Foreign(Token<'src>),
-    Option(TypeExprId),
+    /// Result<ok> or Result<ok err>, `err` is `None` for the former, which means `Void`
+    Result {
+        ok: TypeExprId,
+        err: Option<TypeExprId>,
+    },
     Array(TypeExprId),
     Record {
         src: Token<'src>,
@@ -400,9 +435,15 @@ impl Display for TypeDisplay<'_, '_> {
         match self.ast.ty(self.id) {
             TypeExpr::Atom(token) => write!(f, "{}", token.text(self.ast.src)),
             TypeExpr::Foreign(token) => write!(f, "Foreign<{}>", token.text(self.ast.src)),
-            TypeExpr::Option(type_expr) => {
-                write!(f, "Option<{}>", self.ast.type_display(*type_expr))
+            TypeExpr::Result { ok, err: None } => {
+                write!(f, "Result<{}>", self.ast.type_display(*ok))
             }
+            TypeExpr::Result { ok, err: Some(err) } => write!(
+                f,
+                "Result<{} {}>",
+                self.ast.type_display(*ok),
+                self.ast.type_display(*err)
+            ),
             TypeExpr::Array(type_expr) => write!(f, "Array<{}>", self.ast.type_display(*type_expr)),
             TypeExpr::Record { fields, .. } => {
                 if fields.is_empty() {
@@ -521,6 +562,19 @@ impl<'src> Ast<'src, '_> {
                 self.fmt_node_inline(*rhs, f)?;
                 write!(f, ")")
             }
+            Node::Ok { src, value, .. } | Node::Err { src, value, .. } => {
+                write!(f, "({}", src.t.as_str())?;
+                if let Some(value) = value {
+                    write!(f, " ")?;
+                    self.fmt_node_inline(*value, f)?;
+                }
+                write!(f, ")")
+            }
+            Node::Try { rhs, .. } => {
+                write!(f, "(try ")?;
+                self.fmt_node_inline(*rhs, f)?;
+                write!(f, ")")
+            }
             Node::Match { .. } | Node::Fn { .. } | Node::Import { .. } | Node::Extern { .. } => {
                 unreachable!("record values are expressions")
             }
@@ -587,11 +641,19 @@ impl<'src> Ast<'src, '_> {
                 self.fmt_node_sexpr(*rhs, f, indent + 1)?;
                 writeln!(f, "{pad})")
             }
-            Node::Unary { op, rhs, .. } => {
-                writeln!(f, "{}({}", pad, op.t.as_str())?;
+            Node::Unary { op: src, rhs, .. } | Node::Try { src, rhs, .. } => {
+                writeln!(f, "{}({}", pad, src.t.as_str())?;
                 self.fmt_node_sexpr(*rhs, f, indent + 1)?;
                 writeln!(f, "{pad})")
             }
+            Node::Ok { src, value, .. } | Node::Err { src, value, .. } => match value {
+                Some(value) => {
+                    writeln!(f, "{}({}", pad, src.t.as_str())?;
+                    self.fmt_node_sexpr(*value, f, indent + 1)?;
+                    writeln!(f, "{pad})")
+                }
+                None => writeln!(f, "{}({})", pad, src.t.as_str()),
+            },
             Node::Array { members, .. } => {
                 writeln!(f, "{pad}(array")?;
                 for member in *members {

@@ -172,17 +172,17 @@ pub mod math {
     ///
     /// Implemented as [Binary GCD algorithm](https://en.wikipedia.org/wiki/Binary_GCD_algorithm)
     ///
-    /// None for u < 0 || v < 0
-    pub fn gcd(mut u: i64, mut v: i64) -> Option<i64> {
+    /// Err for u < 0 || v < 0
+    pub fn gcd(mut u: i64, mut v: i64) -> Result<i64, ()> {
         if u < 0 || v < 0 {
-            return None;
+            return Err(());
         }
 
         // gcd(n, 0) = gcd(0, n) = n
         if u == 0 {
-            return Some(v);
+            return Ok(v);
         } else if v == 0 {
-            return Some(u);
+            return Ok(u);
         }
 
         // Using identities 2 and 3:
@@ -205,7 +205,7 @@ pub mod math {
             if v == 0 {
                 // Identity 1
                 // The shift by k is necessary to add back the 2 power k
-                return Some(u << k);
+                return Ok(u << k);
             }
 
             // Identity 3

@@ -5,6 +5,9 @@
   "let"
   "fn"
   "match"
+  "try"
+  "Ok"
+  "Err"
   "as"
   "true"
   "false"
@@ -14,7 +17,7 @@
   "Bool"
   "Void"
   "Foreign"
-  "Option"
+  "Result"
   "Array"
   "Record"
 ] @keyword

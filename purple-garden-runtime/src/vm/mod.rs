@@ -113,9 +113,9 @@ pub struct Vm<'vm> {
     /// code, [`crate::jit_abort`] returns through it. Native code is never reentered, so one slot
     /// suffices.
     pub native_entry_rsp: usize,
-    /// The box every None points to, see [`crate::Type::Option`]. Singleton so the vm doesnt
-    /// allocate useless Option::None boxes for all none(d?) optionals
-    pub none: Value,
+    /// The box every `Err(())` points to, see [`crate::Type::Result`]. Singleton so the vm doesnt
+    /// allocate a box for every Err without a payload
+    pub void_err: Value,
 
     pub config: VmConfig,
     /// The syscalls of the running [`Vm::run_in`], only valid while it runs.
@@ -163,13 +163,13 @@ impl<'vm> Vm<'vm> {
             pending_trap: None,
             native_stack_limit: 0,
             native_entry_rsp: 0,
-            none: Value::UNDEF,
+            void_err: Value::UNDEF,
             config,
             syscalls: std::ptr::null(),
             floor: std::ptr::null_mut(),
             collect_fn: collect,
         };
-        vm.none = vm.option_box(0, Value::UNDEF);
+        vm.void_err = vm.result_box(0, Value::UNDEF);
         vm
     }
 

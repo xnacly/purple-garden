@@ -138,6 +138,37 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
         }
     }
 
+    pub(crate) fn variant_mismatch(
+        src: &lex::Token,
+        expected: &Type<'t>,
+        want: &Type<'t>,
+        provided: &Type<'t>,
+        at: Span,
+    ) -> Diagnostic {
+        let name = src.t.as_str();
+        let err = Diagnostic::new(
+            format!("`{name}` of {expected} expected {want}, got {provided} instead"),
+            at,
+        )
+        .with_primary_message(format!("this is of type {provided}"));
+        match expected {
+            Type::Result(ok, Type::Void) if src.t == lex::Type::Err => err
+                .with_note(format!("{expected} is Result<{ok} Void>"))
+                .with_help(Help::new(format!(
+                    "return a Result<{ok} {provided}> to fail with {provided}"
+                ))),
+            _ => err,
+        }
+    }
+
+    pub(crate) fn try_err_mismatch(src: &lex::Token, err: &Type<'t>, ret: &Type<'t>) -> Diagnostic {
+        Diagnostic::at_token(
+            format!("`try` returns an error of type {err}, but the function returns {ret}"),
+            src,
+        )
+        .with_primary_message(format!("returns Err({err}) on failure"))
+    }
+
     pub(crate) fn common_return(candidates: &[FunctionType<'t>]) -> Option<Type<'t>> {
         let first = candidates.first()?.ret;
         candidates.iter().all(|c| c.ret == first).then_some(first)
