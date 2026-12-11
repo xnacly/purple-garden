@@ -479,6 +479,8 @@ struct Lowering<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> {
     calls: bool,
     /// An integer constant only the block's return reads, loaded straight into rax there.
     ret_const: Option<(ir::Id, i64)>,
+    /// The `(dst, offset)` of the Load after the current Index, see [`Lowering::folded_load`].
+    load_into: Option<(ir::Id, u32)>,
     unsupported: bool,
     /// Double arithmetic is only lowered to the three-operand AVX forms.
     avx: bool,
@@ -555,6 +557,7 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
             pos: 0,
             calls: false,
             ret_const: None,
+            load_into: None,
             temps: [0; 2],
             unsupported: false,
             avx: std::arch::is_x86_feature_detected!("avx"),
@@ -686,19 +689,32 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
             self.pos = pos_at[idx] + 1;
 
             self.ret_const = returned_const(self.func, block);
-            for instruction in &block.instructions {
+            let mut folded = false;
+            for (i, instruction) in block.instructions.iter().enumerate() {
                 if let Some((id, _)) = self.ret_const
                     && ir::Func::def_of(instruction) == Some(id)
                 {
                     self.pos += 1;
                     continue;
                 }
+                // the Index before already loaded into this Load's dst
+                if std::mem::take(&mut folded) {
+                    if let Some(dst) = ir::Func::def_of(instruction) {
+                        self.spill(dst);
+                    }
+                    self.pos += 1;
+                    continue;
+                }
                 self.temps = [0; 2];
+                self.load_into = self.folded_load(instruction, block.instructions.get(i + 1));
+                folded = self.load_into.is_some();
                 self.instr(instruction);
                 if self.unsupported {
                     return None;
                 }
-                if let Some(dst) = ir::Func::def_of(instruction) {
+                if let Some(dst) = ir::Func::def_of(instruction)
+                    && !folded
+                {
                     self.spill(dst);
                 }
                 self.pos += 1;
@@ -715,6 +731,31 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
 
         self.patch_jumps();
         (!self.unsupported).then_some(self.calls)
+    }
+
+    /// The `(dst, offset)` of `next` if it is a Load and the only use of `index`'s address, so
+    /// the Index loads the element itself.
+    fn folded_load(
+        &self,
+        index: &ir::Instr<'ir>,
+        next: Option<&ir::Instr<'ir>>,
+    ) -> Option<(ir::Id, u32)> {
+        let (
+            ir::Instr::Index { dst, .. },
+            Some(ir::Instr::Load {
+                dst: load,
+                base,
+                offset,
+                ..
+            }),
+        ) = (index, next)
+        else {
+            return None;
+        };
+        (*base == dst.id
+            && self.liveness[dst.id.0 as usize].1 == self.pos + 1
+            && *offset <= i32::MAX as u32 - 8)
+            .then_some((load.id, *offset))
     }
 
     fn emit(&mut self, insn: Insn) {
@@ -1832,32 +1873,49 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
                     Some(Check::InBounds as u64),
                 );
 
-                let dst = self.def(dst);
-                let dst = self.gpr(dst);
-                if spacing_between_elements.is_power_of_two() && spacing_between_elements <= 8 {
-                    // lea dst, [base + idx*spacing_between_elements + 8]
-                    self.emit(Insn::LeaScaled {
-                        dst,
-                        base,
-                        index: idx,
-                        scale: spacing_between_elements.trailing_zeros() as u8,
-                        disp: 8,
-                    });
+                let (index, scale) = if spacing_between_elements.is_power_of_two()
+                    && spacing_between_elements <= 8
+                {
+                    (idx, spacing_between_elements.trailing_zeros() as u8)
                 } else {
-                    // imul rax, idx, stride ; lea dst, [base + rax + 8]
                     self.emit(Insn::ImulImm {
                         dst: GPR_SCRATCH,
                         src: idx,
                         imm: spacing_between_elements as i32,
                     });
-                    self.emit(Insn::LeaScaled {
-                        dst,
-                        base,
-                        index: GPR_SCRATCH,
-                        scale: 0,
-                        disp: 8,
-                    });
-                }
+                    (GPR_SCRATCH, 0)
+                };
+                // [base + index*scale + 8] is the element, the length comes first
+                let insn = match self.load_into.take() {
+                    None => {
+                        let dst = self.def(dst);
+                        let dst = self.gpr(dst);
+                        Insn::LeaScaled {
+                            dst,
+                            base,
+                            index,
+                            scale,
+                            disp: 8,
+                        }
+                    }
+                    Some((load, offset)) => match self.def_id(load) {
+                        Preg::Gpr(dst) => Insn::LoadScaled {
+                            dst: Reg(dst),
+                            base,
+                            index,
+                            scale,
+                            disp: 8 + offset,
+                        },
+                        Preg::Fpr(dst) => Insn::LoadScaledSd {
+                            dst: Xmm(dst),
+                            base,
+                            index,
+                            scale,
+                            disp: 8 + offset,
+                        },
+                    },
+                };
+                self.emit(insn);
             }
             _ => bail!(self, "unsupported instruction {i:?}"),
         }

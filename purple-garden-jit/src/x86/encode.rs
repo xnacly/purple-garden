@@ -157,6 +157,24 @@ pub enum Insn {
         scale: u8,
         disp: u8,
     },
+    /// `mov r{dst}, qword [r{base} + r{index}*(1 << scale) + disp]`; load an array element.
+    /// `index` can't be rsp.
+    LoadScaled {
+        dst: Reg,
+        base: Reg,
+        index: Reg,
+        scale: u8,
+        disp: u32,
+    },
+    /// `movsd xmm{dst}, qword [r{base} + r{index}*(1 << scale) + disp]`, [`Insn::LoadScaled`]
+    /// for a Double.
+    LoadScaledSd {
+        dst: Xmm,
+        base: Reg,
+        index: Reg,
+        scale: u8,
+        disp: u32,
+    },
     /// `mov r{dst}, r{src}`
     Mov {
         dst: Reg,
@@ -624,6 +642,32 @@ impl Insn {
                 scale,
                 disp,
             } => scaled_disp8(code, 0x8d, scale, dst, base, index, disp),
+            // REX.W 0x8b /r = `mov r64, r/m64`, REX.X extends the index.
+            Insn::LoadScaled {
+                dst,
+                base,
+                index,
+                scale,
+                disp,
+            } => {
+                code.extend_from_slice(&[rex(dst.0, base.0) | (u8::from(index.0 >= 8) << 1), 0x8b]);
+                scaled_mem(code, scale, dst.0, base, index, disp);
+            }
+            // F2 0F 10 /r = `movsd xmm, m64`, a REX only for extended registers.
+            Insn::LoadScaledSd {
+                dst,
+                base,
+                index,
+                scale,
+                disp,
+            } => {
+                code.push(0xf2);
+                if dst.0 >= 8 || base.0 >= 8 || index.0 >= 8 {
+                    code.push(rex(dst.0, base.0) & !0x08 | (u8::from(index.0 >= 8) << 1));
+                }
+                code.extend_from_slice(&[0x0f, 0x10]);
+                scaled_mem(code, scale, dst.0, base, index, disp);
+            }
             // 0xff /4 = `jmp r/m64`, the indirect sibling of `call r/m64`.
             Insn::JmpReg { reg } => {
                 if reg.0 >= 8 {
@@ -881,6 +925,28 @@ fn scaled_disp8<A: Allocator>(
     let rex = rex(dst.0, base.0) | (u8::from(index.0 >= 8) << 1);
     let sib = (scale << 6) | ((index.0 & 7) << 3) | (base.0 & 7);
     code.extend_from_slice(&[rex, opcode, 0x40 | ((dst.0 & 7) << 3) | 0b100, sib, disp]);
+}
+
+/// ModRM, SIB and displacement of `[base + index*(1 << scale) + disp]` with `reg` in ModRM.reg,
+/// mod=01/10 so rbp/r13 bases need no special case.
+fn scaled_mem<A: Allocator>(
+    code: &mut Vec<u8, A>,
+    scale: u8,
+    reg: u8,
+    base: Reg,
+    index: Reg,
+    disp: u32,
+) {
+    debug_assert!(scale < 4, "a SIB scale is 1, 2, 4 or 8, got 1 << {scale}");
+    debug_assert_ne!(index.0, RSP.0, "a SIB index of rsp means no index");
+    let disp8 = i8::try_from(disp as i32).ok();
+    let mode = if disp8.is_some() { 0x40 } else { 0x80 };
+    let sib = (scale << 6) | ((index.0 & 7) << 3) | (base.0 & 7);
+    code.extend_from_slice(&[mode | ((reg & 7) << 3) | 0b100, sib]);
+    match disp8 {
+        Some(disp) => code.push(disp as u8),
+        None => code.extend_from_slice(&disp.to_le_bytes()),
+    }
 }
 
 fn setcc<A: Allocator>(code: &mut Vec<u8, A>, opcode: u8, dst: Reg) {
@@ -1208,7 +1274,7 @@ mod tests {
     #[test]
     /// The jump table forms of a switch, bytes checked against objdump.
     fn switch_encodings() {
-        use super::{Cond, R9, R11, R12, R13, RAX, RBX, RCX, RDX, RSI, jump};
+        use super::{Cond, R9, R10, R11, R12, R13, RAX, RBX, RCX, RDX, RSI, Xmm, jump};
 
         assert_eq!(
             enc(Insn::ShrImm { dst: RAX, imm: 3 }),
@@ -1318,6 +1384,46 @@ mod tests {
             }),
             [0x49, 0x8d, 0x74, 0x84, 0x08]
         ); // lea rsi,[r12+rax*4+8]
+        assert_eq!(
+            enc(Insn::LoadScaled {
+                dst: R9,
+                base: RSI,
+                index: RDX,
+                scale: 3,
+                disp: 8
+            }),
+            [0x4c, 0x8b, 0x4c, 0xd6, 0x08]
+        ); // mov r9,[rsi+rdx*8+8]
+        assert_eq!(
+            enc(Insn::LoadScaled {
+                dst: RAX,
+                base: R13,
+                index: R12,
+                scale: 0,
+                disp: 0x100
+            }),
+            [0x4b, 0x8b, 0x84, 0x25, 0x00, 0x01, 0x00, 0x00]
+        ); // mov rax,[r13+r12*1+0x100]
+        assert_eq!(
+            enc(Insn::LoadScaledSd {
+                dst: Xmm(1),
+                base: RCX,
+                index: RDX,
+                scale: 3,
+                disp: 8
+            }),
+            [0xf2, 0x0f, 0x10, 0x4c, 0xd1, 0x08]
+        ); // movsd xmm1,[rcx+rdx*8+8]
+        assert_eq!(
+            enc(Insn::LoadScaledSd {
+                dst: Xmm(9),
+                base: R12,
+                index: R10,
+                scale: 3,
+                disp: 16
+            }),
+            [0xf2, 0x47, 0x0f, 0x10, 0x4c, 0xd4, 0x10]
+        ); // movsd xmm9,[r12+r10*8+16]
         assert_eq!(enc(Insn::JmpReg { reg: RAX }), [0xff, 0xe0]); // jmp rax
         assert_eq!(enc(Insn::JmpReg { reg: R11 }), [0x41, 0xff, 0xe3]); // jmp r11
 
