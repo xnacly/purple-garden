@@ -51,7 +51,7 @@ mod store {
 }
 
 // parse and compile a program from source code with above defined store module
-let mut program = Pg::new().with_lib(&store::PACKAGE).compile(br#"
+let program = Pg::new().with_lib(&store::PACKAGE).compile(br#"
     import "store"
     fn provision(cache: Foreign<Store>) Str {
         store.put(cache "user:42" { name: "Ada" plan: "pro" })
@@ -62,9 +62,9 @@ let mut program = Pg::new().with_lib(&store::PACKAGE).compile(br#"
 
 let cache = Store(Mutex::new(HashMap::new()));
 // locate "provision" function by name and validate types
-let provision = program.function::<(&Store,), String>("provision").unwrap();
+let provision = program.function::<(&Store,), String>("provision")?;
 // call function with a reference to the cache / store
-let output = program.call(&provision, (&cache,))?;
+let output = provision.call((&cache,))?;
 
 assert_eq!(output, "Ada");
 assert_eq!(cache.0.lock().unwrap()["user:42"].plan, "pro");

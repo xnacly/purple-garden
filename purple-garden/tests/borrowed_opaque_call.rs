@@ -26,7 +26,7 @@ mod store {
 
 #[test]
 fn checked_call_borrows_an_opaque_handle() {
-    let mut program = Pg::new()
+    let program = Pg::new()
         .with_lib(&store::PACKAGE)
         .compile(br#"
             import "store"
@@ -40,6 +40,6 @@ fn checked_call_borrows_an_opaque_handle() {
 
     let cache = Store(Mutex::new(HashMap::new()));
     let provision = program.function::<(&Store,), String>("provision").unwrap();
-    assert_eq!(program.call(&provision, (&cache,)).unwrap(), "Ada");
+    assert_eq!(provision.call((&cache,)).unwrap(), "Ada");
     assert_eq!(cache.0.lock().unwrap()["user:42"].plan, "pro");
 }

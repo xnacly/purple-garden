@@ -8,7 +8,7 @@
 )))]
 compile_error!("purple-garden currently supports only Linux or macOS on x86_64 or aarch64");
 
-use std::{alloc::Allocator, collections::HashMap, marker::PhantomData};
+use std::{alloc::Allocator, cell::RefCell, collections::HashMap, marker::PhantomData};
 
 use purple_garden_allocators::{
     bump::{Arena, BumpAlloc},
@@ -279,7 +279,7 @@ impl Default for Pg<'_> {
 /// ```
 #[derive(Debug)]
 pub struct Program<'p> {
-    vm: Vm<'p>,
+    vm: RefCell<Vm<'p>>,
     entry: usize,
     entry_native: Option<BuiltinFn>,
     syscalls: Vec<BuiltinFn>,
@@ -293,23 +293,34 @@ pub struct Program<'p> {
 /// A typed handle to a purple garden function extracted from [`Program`] via
 /// [`Program::function`].
 ///
-/// `Args` and `Ret` are the Rust types expected when invoking this function.
-/// [`Program::call`] verifies that they match the Garden declaration before
-/// executing it.
+/// `Args` and `Ret` are the Rust types expected when invoking this function, checked against the
+/// Garden declaration when the handle is extracted. The handle borrows its program, so it can
+/// neither outlive it nor be invoked on another one:
+///
+/// ```compile_fail,E0597
+/// use purple_garden::Pg;
+///
+/// let double = {
+///     let program = Pg::new().compile(br#"fn double(value: Int) Int { value * 2 }"#).unwrap();
+///     program.function::<(i64,), i64>("double").unwrap()
+/// };
+/// double.call((21,));
+/// ```
 #[derive(Debug)]
-pub struct Function<'f, Args, Ret> {
-    handle: CcCallTarget,
-    signature: FunctionType<'f>,
+pub struct Function<'f, 'p, Args, Ret> {
+    program: &'f Program<'p>,
+    target: CcCallTarget,
     types: PhantomData<fn(Args) -> Ret>,
 }
 
-/// Error returned by [`Program::call`].
+/// Error returned by [`Program::function`].
 ///
 /// Signature variants describe a mismatch between the Rust types selected on
-/// [`Program::function`] and the Garden function declaration. [`CallError::Runtime`]
-/// contains a trap raised while the function was executing.
+/// [`Program::function`] and the Garden function declaration.
 #[derive(Debug)]
 pub enum CallError {
+    /// The compiled source does not define a function with this name.
+    Undefined { name: String },
     /// The requested Rust return type does not match the Garden return type.
     ReturnType { expected: String, actual: String },
     /// The requested Rust argument count does not match the Garden declaration.
@@ -320,13 +331,12 @@ pub enum CallError {
         expected: String,
         actual: String,
     },
-    /// Execution trapped in the Garden VM.
-    Runtime(Anomaly),
 }
 
 impl std::fmt::Display for CallError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Undefined { name } => write!(f, "function `{name}` is not defined"),
             Self::ReturnType { expected, actual } => {
                 write!(f, "return type mismatch: expected {expected}, got {actual}")
             }
@@ -344,61 +354,17 @@ impl std::fmt::Display for CallError {
                 f,
                 "argument type mismatch at index {index}: expected {expected}, got {actual}"
             ),
-            Self::Runtime(error) => error.fmt(f),
         }
     }
 }
 
-impl std::error::Error for CallError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Runtime(error) => Some(error),
-            _ => None,
-        }
-    }
-}
-
-impl<Args, Ret> Function<'_, Args, Ret>
-where
-    Args: CallArgs,
-    Ret: PgType,
-{
-    fn verify_signature(&self) -> Result<(), CallError> {
-        if Ret::TYPE != self.signature.ret {
-            return Err(CallError::ReturnType {
-                expected: self.signature.ret.to_string(),
-                actual: Ret::TYPE.to_string(),
-            });
-        }
-
-        let as_types = Args::TYPES;
-        if as_types.len() != self.signature.args.len() {
-            return Err(CallError::ArgumentCount {
-                expected: self.signature.args.len(),
-                actual: as_types.len(),
-            });
-        }
-
-        for (i, arg) in as_types.iter().enumerate() {
-            let expected_type = &self.signature.args[i].1;
-            if arg != expected_type {
-                return Err(CallError::ArgumentType {
-                    index: i,
-                    expected: expected_type.to_string(),
-                    actual: arg.to_string(),
-                });
-            }
-        }
-
-        Ok(())
-    }
-}
+impl std::error::Error for CallError {}
 
 impl<'p> Program<'p> {
     fn from_vm(vm: Vm<'p>, syscalls: Vec<BuiltinFn>) -> Self {
         let entry = vm.pc;
         Self {
-            vm,
+            vm: RefCell::new(vm),
             entry,
             entry_native: None,
             syscalls,
@@ -431,20 +397,21 @@ impl<'p> Program<'p> {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn run(&mut self) -> Result<(), Anomaly> {
-        self.vm.reset();
+        let vm = self.vm.get_mut();
+        vm.reset();
         if let Some(entry) = self.entry_native {
             // SAFETY: vm is uniquely borrowed, entry is the jit'd entry
-            unsafe { purple_garden_runtime::enter_native((&mut self.vm as *mut Vm).cast(), entry) };
-            if let Some(anomaly) = self.vm.take_trap() {
+            unsafe { purple_garden_runtime::enter_native((vm as *mut Vm).cast(), entry) };
+            if let Some(anomaly) = vm.take_trap() {
                 return Err(anomaly);
             }
             return Ok(());
         }
-        self.vm.pc = self.entry;
-        if self.vm.config.backtrace {
-            self.vm.run::<true>(&self.syscalls)
+        vm.pc = self.entry;
+        if vm.config.backtrace {
+            vm.run::<true>(&self.syscalls)
         } else {
-            self.vm.run::<false>(&self.syscalls)
+            vm.run::<false>(&self.syscalls)
         }
     }
 
@@ -467,27 +434,28 @@ impl<'p> Program<'p> {
     /// ```
     pub fn run_take<'pg, T: FromVm<'pg>>(&'pg mut self) -> Result<T, Anomaly> {
         self.run()?;
+        let vm: &'pg Vm = self.vm.get_mut();
         // SAFETY: r0 exists
-        Ok(T::from_vm(&self.vm, *unsafe { self.vm.r(0) }))
+        Ok(T::from_vm(vm, *unsafe { vm.r(0) }))
     }
 
-    /// Looks up a named Garden function for later invocation with
-    /// [`Program::call`].
+    /// Looks up a named Garden function and checks its declaration against `Args` and `Ret`.
     ///
-    /// The name is the function declaration name. Returns `None` when the compiled source does not
-    /// define that function.
+    /// The name is the function declaration name. Returns [`CallError::Undefined`] when the
+    /// compiled source does not define that function and a signature variant of [`CallError`]
+    /// when argument count, argument types or return type don't match.
     ///
     /// # Examples
     ///
     /// ```
     /// use purple_garden::Pg;
     ///
-    /// let mut program = Pg::new()
+    /// let program = Pg::new()
     ///     .compile(br#"fn identity(value: Int) Int { value }"#)?;
-    /// let identity = program.function::<_, i64>("identity").expect("function exists");
-    /// assert_eq!(program.call(&identity, (42i64,))?, 42);
+    /// let identity = program.function::<(i64,), i64>("identity")?;
+    /// assert_eq!(identity.call((42,))?, 42);
     ///
-    /// assert!(program.function::<(i64,), i64>("not_declared").is_none());
+    /// assert!(program.function::<(i64,), i64>("not_declared").is_err());
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
@@ -496,93 +464,89 @@ impl<'p> Program<'p> {
     /// ```
     /// use purple_garden::Pg;
     ///
-    /// let mut program = Pg::new().compile(br#"fn double(value: Int) Int { value * 2 }"#)?;
-    /// let double = program.function::<_, i64>("double").expect("function exists");
+    /// let program = Pg::new().compile(br#"fn double(value: Int) Int { value * 2 }"#)?;
+    /// let double = program.function::<(i64,), i64>("double")?;
     /// for i in 0..4i64 {
-    ///     assert_eq!(program.call(&double, (i,))?, i * 2);
+    ///     assert_eq!(double.call((i,))?, i * 2);
     /// }
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
-    pub fn function<Args, Ret>(&self, name: &str) -> Option<Function<'p, Args, Ret>> {
-        self.funcs.get(name).cloned().map(|(handle, signature)| {
-            let f = Function {
-                handle,
-                signature,
-                types: PhantomData,
-            };
-            trace!("extracted `{}` handle: {:?}", name, &f.handle);
-            f
+    ///
+    /// Every part of the signature is checked:
+    ///
+    /// ```
+    /// use purple_garden::Pg;
+    ///
+    /// let program = Pg::new().compile(br#"fn add(a: Int b: Int) Int { a + b }"#)?;
+    /// assert!(program.function::<(i64, i64), f64>("add").is_err());
+    /// assert!(program.function::<(i64,), i64>("add").is_err());
+    /// assert!(program.function::<(i64, f64), i64>("add").is_err());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn function<Args: CallArgs, Ret: PgType>(
+        &self,
+        name: &str,
+    ) -> Result<Function<'_, 'p, Args, Ret>, CallError> {
+        let (target, signature) = self.funcs.get(name).ok_or_else(|| CallError::Undefined {
+            name: name.to_string(),
+        })?;
+        if Ret::TYPE != signature.ret {
+            return Err(CallError::ReturnType {
+                expected: signature.ret.to_string(),
+                actual: Ret::TYPE.to_string(),
+            });
+        }
+
+        let as_types = Args::TYPES;
+        if as_types.len() != signature.args.len() {
+            return Err(CallError::ArgumentCount {
+                expected: signature.args.len(),
+                actual: as_types.len(),
+            });
+        }
+
+        for (i, arg) in as_types.iter().enumerate() {
+            let expected_type = &signature.args[i].1;
+            if arg != expected_type {
+                return Err(CallError::ArgumentType {
+                    index: i,
+                    expected: expected_type.to_string(),
+                    actual: arg.to_string(),
+                });
+            }
+        }
+
+        trace!("extracted `{}` handle: {:?}", name, target);
+        Ok(Function {
+            program: self,
+            target: *target,
+            types: PhantomData,
         })
     }
 
-    /// Invokes a function from a handle returned by [`Program::function`] with already encoded
-    /// arguments and returns its raw return register.
-    ///
-    /// Does NOT check the rust types matching the purple garden types, use [`Program::call`] for
-    /// the checked variant.
-    ///
     /// # Safety
     ///
-    /// - The caller guarantees that `args` holds exactly the number of values the function declares
-    /// - Each already encoded as the matching Garden type,
-    /// - The returned [`Value`] is decoded as the declared return type
-    ///
-    /// Violating this reinterprets raw VM words, so a mismatch on a
-    /// pointer-backed type such as `Str` dereferences an arbitrary address.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use purple_garden::{Pg, embed::Value};
-    ///
-    /// let mut program = Pg::new().compile(br#"fn add(a: Int b: Int) Int { a + b }"#)?;
-    /// let add = program
-    ///     .function::<(i64, i64), i64>("add")
-    ///     .expect("function exists");
-    ///
-    /// let args: [Value; 2] = [40i64.into(), 2i64.into()];
-    /// // SAFETY: args match add's signature
-    /// let ret = unsafe { program.call_unchecked(&add, &args)? };
-    /// assert_eq!(ret.as_int(), 42);
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
-    /// ```
-    ///
-    /// Skipping the type check is only sound while the encoding matches the declaration, decoding
-    /// the same `Int` as a `Double` silently reads the word as an IEEE 754 bit pattern:
-    ///
-    /// ```
-    /// use purple_garden::{Pg, embed::Value};
-    ///
-    /// let mut program = Pg::new().compile(br#"fn identity(value: Int) Int { value }"#)?;
-    /// let identity = program
-    ///     .function::<(i64,), i64>("identity")
-    ///     .expect("function exists");
-    ///
-    /// // SAFETY: args match identity's signature
-    /// let ret = unsafe { program.call_unchecked(&identity, &[42i64.into()])? };
-    /// assert_eq!(ret.as_int(), 42);
-    /// assert_ne!(ret.as_f64(), 42.0);
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
-    /// ```
-    pub unsafe fn call_unchecked<Args, Ret>(
-        &mut self,
-        function: &Function<'_, Args, Ret>,
+    /// `args` holds exactly the values `target` declares, each encoded as its Garden type.
+    unsafe fn invoke(
+        &self,
+        vm: &mut Vm<'p>,
+        target: CcCallTarget,
         args: &[Value],
     ) -> Result<Value, Anomaly> {
-        self.vm.reset();
+        vm.reset();
 
         for (i, a) in args.iter().enumerate() {
             // SAFETY: caller upholds # Safety, args fit the declared arity
-            *unsafe { self.vm.r_mut(i) } = *a;
+            *unsafe { vm.r_mut(i) } = *a;
         }
 
-        match function.handle {
+        match target {
             CcCallTarget::Bc { pc } => {
-                self.vm.pc = pc;
-                if self.vm.config.backtrace {
-                    self.vm.run::<true>(&self.syscalls)?;
+                vm.pc = pc;
+                if vm.config.backtrace {
+                    vm.run::<true>(&self.syscalls)?;
                 } else {
-                    self.vm.run::<false>(&self.syscalls)?;
+                    vm.run::<false>(&self.syscalls)?;
                 }
             }
             CcCallTarget::Native {
@@ -594,96 +558,123 @@ impl<'p> Program<'p> {
                 } else {
                     purple_garden_runtime::enter_native
                 };
-                // SAFETY: vm is uniquely borrowed, idx names a native entry
-                unsafe {
-                    enter(
-                        (&mut self.vm as *mut Vm).cast(),
-                        self.syscalls[idx as usize],
-                    )
-                };
-                if let Some(anomaly) = self.vm.take_trap() {
+                // SAFETY: vm is uniquely borrowed, idx names a native entry of this program
+                unsafe { enter((vm as *mut Vm).cast(), self.syscalls[idx as usize]) };
+                if let Some(anomaly) = vm.take_trap() {
                     return Err(anomaly);
                 }
             }
         };
 
         // SAFETY: r0 exists
-        Ok(*unsafe { self.vm.r(0) })
+        Ok(*unsafe { vm.r(0) })
+    }
+}
+
+impl<Args, Ret> Function<'_, '_, Args, Ret> {
+    /// Invokes the function with already encoded arguments and returns its raw return register.
+    ///
+    /// Skips encoding through [`IntoVm`](embed::IntoVm) and decoding through [`FromVm`], use
+    /// [`Function::call`] for the encoded variant.
+    ///
+    /// # Safety
+    ///
+    /// - `args` holds exactly the number of values the function declares
+    /// - Each already encoded as the matching Garden type,
+    /// - The returned [`Value`] is decoded as the declared return type
+    ///
+    /// Violating this reinterprets raw VM words, so a mismatch on a
+    /// pointer-backed type such as `Str` dereferences an arbitrary address.
+    ///
+    /// # Panics
+    ///
+    /// When called while another call of the same program is running.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use purple_garden::{Pg, embed::Value};
+    ///
+    /// let program = Pg::new().compile(br#"fn add(a: Int b: Int) Int { a + b }"#)?;
+    /// let add = program.function::<(i64, i64), i64>("add")?;
+    ///
+    /// let args: [Value; 2] = [40i64.into(), 2i64.into()];
+    /// // SAFETY: args match add's signature
+    /// let ret = unsafe { add.call_unchecked(&args)? };
+    /// assert_eq!(ret.as_int(), 42);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// Skipping decoding is only sound while the encoding matches the declaration, decoding
+    /// the same `Int` as a `Double` silently reads the word as an IEEE 754 bit pattern:
+    ///
+    /// ```
+    /// use purple_garden::{Pg, embed::Value};
+    ///
+    /// let program = Pg::new().compile(br#"fn identity(value: Int) Int { value }"#)?;
+    /// let identity = program.function::<(i64,), i64>("identity")?;
+    ///
+    /// // SAFETY: args match identity's signature
+    /// let ret = unsafe { identity.call_unchecked(&[42i64.into()])? };
+    /// assert_eq!(ret.as_int(), 42);
+    /// assert_ne!(ret.as_f64(), 42.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub unsafe fn call_unchecked(&self, args: &[Value]) -> Result<Value, Anomaly> {
+        let mut vm = self.program.vm.borrow_mut();
+        // SAFETY: caller upholds # Safety
+        unsafe { self.program.invoke(&mut vm, self.target, args) }
     }
 
-    /// Invokes a function from a handle returned by [`Program::function`] with arguments and
-    /// decodes its return value into a Rust type.
+    /// Invokes the function with arguments and decodes its return value into a Rust type.
     ///
-    /// Arguments are passed through [`IntoVm`] and the result through [`FromVm`]. The function must
-    /// accept the supplied number and type of arguments.
+    /// Arguments are passed through [`IntoVm`](embed::IntoVm) and the result through
+    /// [`FromVm`]. Arguments are a tuple, a single argument is therefore `(T,)`. Both were checked
+    /// against the declaration by [`Program::function`].
     ///
-    /// Arguments are a tuple, a single argument is therefore `(T,)`. Argument count, argument
-    /// types and the return type are checked against the declared signature before the call
-    /// happens, a mismatch produces Err([`CallError`]). The Rust signature is
-    /// selected when retrieving the function with [`Program::function`], so it
-    /// is inferred here.
+    /// The return value is owned: the next call may reuse what a borrowed one points into, use
+    /// [`Program::run_take`] for borrowed values.
+    ///
+    /// # Panics
+    ///
+    /// When called while another call of the same program is running.
     ///
     /// # Examples
     ///
     /// ```
     /// use purple_garden::Pg;
     ///
-    /// let mut program = Pg::new().compile(br#"fn add(a: Int b: Int) Int { a + b }"#)?;
-    /// let add = program.function::<_, i64>("add").expect("function exists");
-    /// assert_eq!(program.call(&add, (40i64, 2i64))?, 42);
+    /// let program = Pg::new().compile(br#"fn add(a: Int b: Int) Int { a + b }"#)?;
+    /// let add = program.function::<(i64, i64), i64>("add")?;
+    /// assert_eq!(add.call((40, 2))?, 42);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
-    /// A function without a return type is called with `()`:
+    /// A function without a return type returns `()`:
     ///
     /// ```
     /// use purple_garden::Pg;
     ///
-    /// let mut program = Pg::new()
+    /// let program = Pg::new()
     ///     .with_stdlib()
     ///     .compile(br#"
     /// import "io"
     /// fn log(value: Int) { io.println(value) }
     /// "#)?;
-    /// let log = program.function::<_, ()>("log").expect("function exists");
-    /// program.call(&log, (42i64,))?;
+    /// let log = program.function::<(i64,), ()>("log")?;
+    /// log.call((42,))?;
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
-    ///
-    /// Every part of the signature is checked:
-    ///
-    /// ```
-    /// use purple_garden::Pg;
-    ///
-    /// let mut program = Pg::new().compile(br#"fn add(a: Int b: Int) Int { a + b }"#)?;
-    /// let wrong_return = program.function::<_, f64>("add").expect("function exists");
-    /// let wrong_arity = program.function::<(i64,), i64>("add").expect("function exists");
-    /// let wrong_argument = program
-    ///     .function::<(i64, f64), i64>("add")
-    ///     .expect("function exists");
-    ///
-    /// assert!(program.call(&wrong_return, (40i64, 2i64)).is_err());
-    /// assert!(program.call(&wrong_arity, (40i64,)).is_err());
-    /// assert!(program.call(&wrong_argument, (40i64, 2.0f64)).is_err());
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
-    /// ```
-    pub fn call<'vm, Args, Ret>(
-        &'vm mut self,
-        function: &Function<'_, Args, Ret>,
-        args: Args,
-    ) -> Result<Ret, CallError>
+    pub fn call(&self, args: Args) -> Result<Ret, Anomaly>
     where
         Args: CallArgs,
-        Ret: PgType + FromVm<'vm>,
+        Ret: for<'vm> FromVm<'vm>,
     {
-        function.verify_signature()?;
-
-        let args = args.inner(&mut self.vm);
-        // SAFETY: verify_signature checked args and return type
-        let ret =
-            unsafe { self.call_unchecked(function, args.as_ref()) }.map_err(CallError::Runtime)?;
-        let result = Ret::from_vm(&self.vm, ret);
-        Ok(result)
+        let mut vm = self.program.vm.borrow_mut();
+        let args = args.inner(&mut vm);
+        // SAFETY: Program::function checked args and return type against the declaration
+        let ret = unsafe { self.program.invoke(&mut vm, self.target, args.as_ref()) }?;
+        Ok(Ret::from_vm(&vm, ret))
     }
 }
 
@@ -837,36 +828,32 @@ mod tests {
     fn call_error_reports_signature_mismatches_and_runtime_traps() {
         let mut config = config::Config::default();
         config.no_jit = true;
-        let mut program = Pg::new()
+        let program = Pg::new()
             .config(config)
             .compile(b"fn divide(a: Int b: Int) Int { a / b }")
             .expect("program should compile");
 
-        let wrong_return = program
-            .function::<(i64, i64), f64>("divide")
-            .expect("function exists");
         assert!(matches!(
-            program.call(&wrong_return, (1i64, 1i64)),
+            program.function::<(i64, i64), i64>("missing"),
+            Err(CallError::Undefined { name }) if name == "missing"
+        ));
+
+        assert!(matches!(
+            program.function::<(i64, i64), f64>("divide"),
             Err(CallError::ReturnType { expected, actual })
                 if expected == "Int" && actual == "Double"
         ));
 
-        let wrong_arity = program
-            .function::<(i64,), i64>("divide")
-            .expect("function exists");
         assert!(matches!(
-            program.call(&wrong_arity, (1i64,)),
+            program.function::<(i64,), i64>("divide"),
             Err(CallError::ArgumentCount {
                 expected: 2,
                 actual: 1
             })
         ));
 
-        let wrong_argument = program
-            .function::<(i64, f64), i64>("divide")
-            .expect("function exists");
         assert!(matches!(
-            program.call(&wrong_argument, (1i64, 1.0f64)),
+            program.function::<(i64, f64), i64>("divide"),
             Err(CallError::ArgumentType {
                 index: 1,
                 expected,
@@ -875,11 +862,11 @@ mod tests {
         ));
 
         let divide = program
-            .function::<_, i64>("divide")
+            .function::<(i64, i64), i64>("divide")
             .expect("function exists");
         assert!(matches!(
-            program.call(&divide, (1i64, 0i64)),
-            Err(CallError::Runtime(Anomaly::DivisionByZero { .. }))
+            divide.call((1, 0)),
+            Err(Anomaly::DivisionByZero { .. })
         ));
     }
 }

@@ -3,7 +3,7 @@ use std::fs;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let filename = concat!(env!("CARGO_MANIFEST_DIR"), "/program.garden");
     let program = fs::read(filename).expect("Failed to find dispatch.garden");
-    let mut pg = match purple_garden::Pg::new()
+    let pg = match purple_garden::Pg::new()
         .with_unsafe_stdlib()
         .with_stdlib()
         .compile(&program)
@@ -16,12 +16,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     let identity_function = pg
-        .function::<i64, i64>("identity")
+        .function::<(i64,), i64>("identity")
         .expect("Wasnt able to find `identity` function");
 
     // SAFETY: one Int arg, matching identity's signature
     assert_eq!(
-        unsafe { pg.call_unchecked(&identity_function, &[256i64.into(),])? },
+        unsafe { identity_function.call_unchecked(&[256i64.into(),])? },
         256i64.into()
     );
 
@@ -31,7 +31,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     for i in 0..=16 {
         // prints numbers 0..=16 using purple gardens io.println
-        pg.call(&dispatch_function, (i,))?;
+        dispatch_function.call((i,))?;
     }
 
     Ok(())

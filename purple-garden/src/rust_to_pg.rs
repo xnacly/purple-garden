@@ -1,10 +1,10 @@
 use purple_garden_runtime::{IntoVm, PgType, Type, Value, Vm};
 
 /// Enables passing non homogeneous arguments when invoking a purple garden function with
-/// `Program::call`, by default the trait is implemented for a non homogeneous argument tuple of
+/// `Function::call`, by default the trait is implemented for a non homogeneous argument tuple of
 /// size 0 to 6
 ///
-/// Using this abstraction can be circumvented by using `Programm::call_unchecked` and converting
+/// Using this abstraction can be circumvented by using `Function::call_unchecked` and converting
 /// the arguments into purple_garden_runtime::Value beforehand
 pub trait CallArgs {
     type Values: AsRef<[Value]>;
