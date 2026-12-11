@@ -1185,8 +1185,11 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
         }
 
         if last.is_some() {
+            let void = prev.is_some_and(|n| {
+                matches!(self.types.get(ast.value_id(n)), Some(ptype::Type::Void))
+            });
             self.block_mut(self.ctx.block).term = Some(Terminator::Return {
-                value: last,
+                value: last.filter(|_| !void),
                 span: last_span,
             });
         }
