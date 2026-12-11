@@ -226,6 +226,9 @@ pub fn compile_func<'ir, F: Allocator, S: Allocator + Clone, N: Allocator>(
     for refs in buffers.traps.chunk_by(|a, b| (a.1, a.2) == (b.1, b.2)) {
         let (_, helper, check) = refs[0];
         let stub = out.len();
+        // traps don't make a function call, the helper never returns so the stub aligns rsp
+        // itself
+        Insn::AndImm { dst: RSP, imm: -16 }.encode(out);
         Insn::Mov { dst: RDI, src: VM }.encode(out);
         if let Some(imm) = check {
             Insn::MovAbs { dst: RSI, imm }.encode(out);
@@ -1264,7 +1267,11 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
                         self.emit(Insn::ImulImm { dst, src: lhs, imm });
                     }
                     BinOp::IDiv | BinOp::IMod if imm == 0 => {
-                        self.trap_div_zero();
+                        self.trap_if(
+                            Cond::Always,
+                            purple_garden_runtime::jit_trap_div_zero as *const () as u64,
+                            None,
+                        );
                     }
                     BinOp::IDiv | BinOp::IMod => {
                         // Shifts round down, division truncates: bias a negative x by imm - 1
@@ -2550,19 +2557,8 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
     /// Jump to a stub after the function calling `helper(vm, check)` if `cond` holds, so the
     /// passing check falls through.
     fn trap_if(&mut self, cond: Cond, helper: u64, check: Option<u64>) {
-        self.calls = true;
         let rel = encode::jump(self.out, cond);
         self.traps.push((rel, helper, check));
-    }
-
-    /// Raise the trap, the helper leaves native code through `jit_abort`:
-    /// nothing live needs to survive the call.
-    fn trap_div_zero(&mut self) {
-        self.call(
-            purple_garden_runtime::jit_trap_div_zero as *const () as u64,
-            &[AbiArg::Reg(VM)],
-            None,
-        );
     }
 
     /// SysV call to the helper at `addr`. The VM base lives in callee saved `rbx`, so it survives
