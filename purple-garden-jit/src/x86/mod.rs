@@ -620,13 +620,35 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
         }
 
         let blocks = &self.func.blocks;
-        for (idx, block) in blocks.iter().enumerate() {
-            if block.tombstone {
-                continue;
+        // pos keeps counting in IR order, the liveness and the prealloc rows are numbered in it
+        let mut pos_at = Vec::with_capacity_in(blocks.len(), self.scratch());
+        let mut pos = self.pos;
+        for block in blocks {
+            pos_at.push(pos);
+            if !block.tombstone {
+                pos += block.instructions.len() as u32 + 2;
             }
+        }
+        // a block returning without calling is a base case, laid out last so the branches into
+        // it aren't taken
+        let entry = self.entry;
+        let cold = |block: &ir::Block<'_, F>| {
+            block.id != entry
+                && matches!(block.term, Some(ir::Terminator::Return { .. }))
+                && !block
+                    .instructions
+                    .iter()
+                    .any(|i| matches!(i, ir::Instr::Call { .. }))
+        };
+        let mut order = Vec::with_capacity_in(blocks.len(), self.scratch());
+        order.extend((0..blocks.len()).filter(|&i| !blocks[i].tombstone && !cold(&blocks[i])));
+        order.extend((0..blocks.len()).filter(|&i| !blocks[i].tombstone && cold(&blocks[i])));
+
+        for (at, &idx) in order.iter().enumerate() {
+            let block = &blocks[idx];
             self.block_offsets[block.id.0 as usize] = self.out.len();
             self.block = block.id;
-            self.pos += 1;
+            self.pos = pos_at[idx] + 1;
 
             for instruction in &block.instructions {
                 self.temps = [0; 2];
@@ -640,10 +662,7 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
                 self.pos += 1;
             }
 
-            let next = blocks[idx + 1..]
-                .iter()
-                .find(|b| !b.tombstone)
-                .map(|b| b.id);
+            let next = order.get(at + 1).map(|&i| blocks[i].id);
             self.temps = [0; 2];
             self.term(block.term.as_ref(), next);
             if self.unsupported {
