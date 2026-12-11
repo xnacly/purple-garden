@@ -61,7 +61,12 @@ impl<'src> DefinitionCollector<'src> {
                 self.node(ast, *lhs);
                 self.node(ast, *rhs);
             }
-            Node::Unary { rhs, .. } => self.node(ast, *rhs),
+            Node::Unary { rhs, .. } | Node::Try { rhs, .. } => self.node(ast, *rhs),
+            Node::Ok { value, .. } | Node::Err { value, .. } => {
+                if let Some(value) = value {
+                    self.node(ast, *value);
+                }
+            }
             Node::Array { members, .. } => {
                 for &member in *members {
                     self.node(ast, member);

@@ -112,6 +112,8 @@ module.exports = grammar({
       $.cast_expression,
       $.binary_expression,
       $.unary_expression,
+      $.try_expression,
+      $.result_expression,
       $.call_expression,
       $.field_expression,
       $.index_expression,
@@ -136,6 +138,18 @@ module.exports = grammar({
       choice('+', '-'),
       $.expression,
     )),
+
+    try_expression: $ => prec.right(PREC.unary, seq(
+      'try',
+      $.expression,
+    )),
+
+    result_expression: $ => seq(
+      choice('Ok', 'Err'),
+      '(',
+      optional($.expression),
+      ')',
+    ),
 
     call_expression: $ => prec.left(PREC.call, seq(
       choice(

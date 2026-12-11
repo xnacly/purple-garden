@@ -458,6 +458,9 @@ mod tests {
     let
     fn
     match
+    Ok
+    Err
+    try
     Str
     Int
     Double
@@ -475,6 +478,9 @@ mod tests {
                 Type::Let,
                 Type::Fn,
                 Type::Match,
+                Type::Ok,
+                Type::Err,
+                Type::Try,
                 Type::Str,
                 Type::Int,
                 Type::Double,

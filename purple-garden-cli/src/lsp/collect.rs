@@ -169,7 +169,14 @@ fn collect_node(
             );
         }
         Node::Bin { lhs, rhs, .. } => collect_nodes(ast, typecheck, &[*lhs, *rhs], analysis),
-        Node::Unary { rhs, .. } => collect_node(ast, typecheck, *rhs, analysis),
+        Node::Unary { rhs, .. } | Node::Try { rhs, .. } => {
+            collect_node(ast, typecheck, *rhs, analysis);
+        }
+        Node::Ok { value, .. } | Node::Err { value, .. } => {
+            if let Some(value) = value {
+                collect_node(ast, typecheck, *value, analysis);
+            }
+        }
         Node::Array { members, .. } => collect_nodes(ast, typecheck, members, analysis),
         Node::Record { fields, .. } => {
             for (field, value) in *fields {

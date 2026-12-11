@@ -923,6 +923,8 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 None
             }
             Node::Extern { .. } => None,
+            Node::Ok { .. } | Node::Err { .. } => todo!("lower Ok and Err to a tag+payload box"),
+            Node::Try { .. } => todo!("lower try to a tag branch returning the Err"),
             Node::Cast { id, lhs, src, .. } => {
                 let src_ty = self
                     .types

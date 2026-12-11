@@ -480,6 +480,8 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
     ///     atom |
     ///     ident |
     ///     "(" expr ")" |
+    ///     ("Ok" | "Err") "(" prefix? ")" |
+    ///     "try" expr |
     ///     prefix-op expr |
     ///     expr postfix-op |
     ///     expr infix-op expr |
@@ -555,6 +557,31 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
                 let rhs = self.parse_expr(rbp)?;
                 let id = self.next_id();
                 self.push_node(Node::Unary { id, op, rhs })
+            }
+            Type::Ok | Type::Err => {
+                let src = *self.cur();
+                self.advance()?;
+                self.expect(Type::BraceLeft)?;
+                let value = if self.cur().t == Type::BraceRight {
+                    None
+                } else {
+                    Some(self.parse_prefix()?)
+                };
+                self.expect(Type::BraceRight)?;
+                let id = self.next_id();
+                if src.t == Type::Ok {
+                    self.push_node(Node::Ok { id, src, value })
+                } else {
+                    self.push_node(Node::Err { id, src, value })
+                }
+            }
+            Type::Try => {
+                let src = *self.cur();
+                let rbp = Self::prefix_binding_power(&self.cur().t);
+                self.advance()?;
+                let rhs = self.parse_expr(rbp)?;
+                let id = self.next_id();
+                self.push_node(Node::Try { id, src, rhs })
             }
             _ => {
                 return Err(Diagnostic::at_token(
@@ -677,9 +704,9 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
     }
 
     fn prefix_binding_power(op: &Type) -> u8 {
-        // TODO: add !<expr>,?<expr>, the latter being the try operator
+        // TODO: add !<expr>
         match op {
-            Type::Plus | Type::Minus => 11,
+            Type::Plus | Type::Minus | Type::Try => 11,
             _ => unreachable!(),
         }
     }
@@ -1179,5 +1206,35 @@ mod tests {
             panic!("expected field access");
         };
         assert!(matches!(ast.node(*target), Node::Atom { .. }));
+    }
+
+    #[test]
+    fn ok_and_err_wrap_an_optional_value() {
+        let ast = roots(b"Ok(1)\nErr()\nErr(\"s\" )\nOk(match { { 1 } })");
+        assert_eq!(
+            ast.to_string(),
+            "(Ok\n  1\n)\n(Err)\n(Err\n  \"s\"\n)\n(Ok\n  (match\n    (default\n      1\n    )\n  )\n)\n"
+        );
+    }
+
+    #[test]
+    fn try_binds_like_a_prefix_operator() {
+        let ast = roots(b"try a.b(1) + 2");
+        let Node::Bin { lhs, .. } = ast.node(ast.roots[0]) else {
+            panic!("expected try to bind tighter than +");
+        };
+        let Node::Try { rhs, .. } = ast.node(*lhs) else {
+            panic!("expected try");
+        };
+        assert!(matches!(ast.node(*rhs), Node::Call { .. }));
+    }
+
+    #[test]
+    fn ok_requires_parens() {
+        let arena = BumpAlloc::new();
+        let err = Parser::new(Lexer::new(b"Ok 1"), &arena, &Global)
+            .parse()
+            .unwrap_err();
+        assert_eq!(err.message, "Expected `BraceLeft`, got 1(I(\"1\"))");
     }
 }
