@@ -1468,7 +1468,7 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
                 let dst = self.def(dst);
                 let dst = self.gpr(dst);
 
-                // ucomisd reports `<` like a NaN, via CF, but `>` and `>=` only when
+                // vucomisd reports `<` like a NaN, via CF, but `>` and `>=` only when
                 // ordered, so `<` and `<=` are lowered as the swapped `>` and `>=`: false for NaN
                 // like the VM.
                 let (lhs, rhs) = if matches!(op, BinOp::DLt | BinOp::DLe) {
@@ -1591,7 +1591,7 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
                         self.emit(Insn::Zeroxmm { dst });
                         self.emit(Insn::Cvtsi2sd { dst, src });
                     }
-                    // Like Rust's `as`: cvttsd2si gives i64::MIN for NaN and both overflows, the
+                    // Like Rust's `as`: vcvttsd2si gives i64::MIN for NaN and both overflows, the
                     // conditional moves fix up NaN to 0 and positive overflow to i64::MAX.
                     (Double, Int) => {
                         let src = self.xmm(src);

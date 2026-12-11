@@ -1754,7 +1754,7 @@ mod tests_x86 {
         let mut expected = vec![0x48, 0xb8]; // movabs rax, bits
         expected.extend_from_slice(&3.1415f64.to_bits().to_le_bytes());
         expected.extend_from_slice(&[
-            0x66, 0x48, 0x0f, 0x6e, 0xc0, // movq xmm0, rax
+            0xc4, 0xe1, 0xf9, 0x6e, 0xc0, // vmovq xmm0, rax
             0xc3,
         ]);
         assert_eq!(jit.code(), expected);

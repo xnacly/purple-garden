@@ -11,9 +11,10 @@
 //! prefix (`REX.R` for the ModRM `reg` field, `REX.B` for the ModRM `r/m`
 //! field, or opcode low bits for `movabs`).
 //!
-//! The SSE registers `xmm0..xmm15` are a separate file with the same
-//! numbering and the same ModRM/REX split; the opcode's mandatory prefix
-//! (`f2` for scalar double ops) is what makes a register number mean an xmm.
+//! The registers `xmm0..xmm15` are a separate file with the same numbering
+//! and the same ModRM split; their ops are all VEX encoded, which carries the
+//! high bit inverted in place of REX (see [`vex`]), and the opcode is what makes
+//! a register number mean an xmm.
 
 use std::{alloc::Allocator, fmt};
 
@@ -48,7 +49,7 @@ impl fmt::Display for Reg {
     }
 }
 
-/// An SSE register holding one double in its low 64 bits.
+/// An xmm register holding one double in its low 64 bits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Xmm(pub u8);
 
@@ -166,7 +167,7 @@ pub enum Insn {
         scale: u8,
         disp: u32,
     },
-    /// `movsd xmm{dst}, qword [r{base} + r{index}*(1 << scale) + disp]`, [`Insn::LoadScaled`]
+    /// `vmovsd xmm{dst}, qword [r{base} + r{index}*(1 << scale) + disp]`, [`Insn::LoadScaled`]
     /// for a Double.
     LoadScaledSd {
         dst: Xmm,
@@ -417,7 +418,7 @@ pub enum Insn {
     },
     /// `vaddsd xmm{dst}, xmm{lhs}, xmm{rhs}`: AVX's three-operand form, so dst
     /// may alias either operand. The high lane comes from lhs, not from dst,
-    /// so unlike the SSE ops it doesn't depend on dst's old value. The same
+    /// so it doesn't depend on dst's old value. The same
     /// for sub, mul and div below.
     VAddSd {
         dst: Xmm,
@@ -445,53 +446,53 @@ pub enum Insn {
         dst: Xmm,
         src: Xmm,
     },
-    /// `ucomisd xmm{lhs}, xmm{rhs}`: compares the low doubles into the flags
+    /// `vucomisd xmm{lhs}, xmm{rhs}`: compares the low doubles into the flags
     /// like an unsigned compare. Unordered (a NaN) sets ZF, PF and CF.
     Ucomisd {
         lhs: Xmm,
         rhs: Xmm,
     },
-    /// `movaps xmm{dst}, xmm{src}`: copies the whole register, so unlike
-    /// `movsd` it doesn't wait on dst's old value.
+    /// `vmovaps xmm{dst}, xmm{src}`: copies the whole register, so unlike
+    /// `vmovsd` it doesn't wait on dst's old value.
     Movaps {
         dst: Xmm,
         src: Xmm,
     },
-    /// `xorps xmm{dst}, xmm{dst}`: zeroes dst without reading it, so ops that
+    /// `vxorps xmm{dst}, xmm{dst}, xmm{dst}`: zeroes dst without reading it, so ops that
     /// only write the low lane don't wait on its old value.
     Zeroxmm {
         dst: Xmm,
     },
-    /// `movq xmm{dst}, r{src}`: the GPR's 64 bits become the low double,
+    /// `vmovq xmm{dst}, r{src}`: the GPR's 64 bits become the low double,
     /// the high lane is zeroed. How a double constant reaches an xmm.
     MovqToXmm {
         dst: Xmm,
         src: Reg,
     },
-    /// `movq r{dst}, xmm{src}`: the low double's bits into a GPR.
+    /// `vmovq r{dst}, xmm{src}`: the low double's bits into a GPR.
     MovqFromXmm {
         dst: Reg,
         src: Xmm,
     },
-    /// `movsd xmm{dst}, [r{base} + offset]`
+    /// `vmovsd xmm{dst}, [r{base} + offset]`
     LoadMemSd {
         dst: Xmm,
         base: Reg,
         offset: u32,
     },
-    /// `movsd [r{base} + offset], xmm{src}`
+    /// `vmovsd [r{base} + offset], xmm{src}`
     StoreMemSd {
         base: Reg,
         offset: u32,
         src: Xmm,
     },
-    /// `cvtsi2sd xmm{dst}, r{src}`: the signed int as the low double, the high
+    /// `vcvtsi2sd xmm{dst}, xmm{dst}, r{src}`: the signed int as the low double, the high
     /// lane of dst is left alone.
     Cvtsi2sd {
         dst: Xmm,
         src: Reg,
     },
-    /// `cvttsd2si r{dst}, xmm{src}`: the low double truncated toward zero, `i64::MIN` for NaN
+    /// `vcvttsd2si r{dst}, xmm{src}`: the low double truncated toward zero, `i64::MIN` for NaN
     /// and out of range doubles.
     Cvttsd2si {
         dst: Reg,
@@ -542,9 +543,9 @@ impl Insn {
                 code.push(rex(0, reg.0));
                 code.extend_from_slice(&[0xf7, modrm(2, reg.0)]);
             }
-            Insn::Shlx { dst, src, count } => vex_bmi2(code, 0b01, dst.0, count.0, src.0),
-            Insn::Sarx { dst, src, count } => vex_bmi2(code, 0b10, dst.0, count.0, src.0),
-            Insn::Shrx { dst, src, count } => vex_bmi2(code, 0b11, dst.0, count.0, src.0),
+            Insn::Shlx { dst, src, count } => vex_bmi2(code, P66, dst.0, count.0, src.0),
+            Insn::Sarx { dst, src, count } => vex_bmi2(code, F3, dst.0, count.0, src.0),
+            Insn::Shrx { dst, src, count } => vex_bmi2(code, F2, dst.0, count.0, src.0),
             // f3 REX.W 0f b8/bc/bd /r, ModRM.reg is dst
             Insn::Popcnt { dst, src } => f3_0f(code, 0xb8, dst.0, src.0),
             Insn::Tzcnt { dst, src } => f3_0f(code, 0xbc, dst.0, src.0),
@@ -677,7 +678,7 @@ impl Insn {
                 code.extend_from_slice(&[rex(dst.0, base.0) | (u8::from(index.0 >= 8) << 1), 0x8b]);
                 scaled_mem(code, scale, dst.0, base, index, disp);
             }
-            // F2 0F 10 /r = `movsd xmm, m64`, a REX only for extended registers.
+            // VEX.LIG.F2.0F 10 /r = `vmovsd xmm, m64`.
             Insn::LoadScaledSd {
                 dst,
                 base,
@@ -685,11 +686,8 @@ impl Insn {
                 scale,
                 disp,
             } => {
-                code.push(0xf2);
-                if dst.0 >= 8 || base.0 >= 8 || index.0 >= 8 {
-                    code.push(rex(dst.0, base.0) & !0x08 | (u8::from(index.0 >= 8) << 1));
-                }
-                code.extend_from_slice(&[0x0f, 0x10]);
+                vex(code, M0F, F2, dst.0, index.0, base.0, 0);
+                code.push(0x10);
                 scaled_mem(code, scale, dst.0, base, index, disp);
             }
             // 0xff /4 = `jmp r/m64`, the indirect sibling of `call r/m64`.
@@ -715,37 +713,32 @@ impl Insn {
                 code.extend_from_slice(&[0xf7, modrm(6, divisor.0)]);
             }
             // VEX.LIG.F2.0F 58/5C/59/5E /r = `vaddsd/vsubsd/vmulsd/vdivsd xmm1,
-            // xmm2, xmm3/m64`, the same opcodes as the SSE forms.
-            Insn::VAddSd { dst, lhs, rhs } => vex_sd(code, 0x58, dst.0, lhs.0, rhs.0),
-            Insn::VSubSd { dst, lhs, rhs } => vex_sd(code, 0x5c, dst.0, lhs.0, rhs.0),
-            Insn::VMulSd { dst, lhs, rhs } => vex_sd(code, 0x59, dst.0, lhs.0, rhs.0),
-            Insn::VDivSd { dst, lhs, rhs } => vex_sd(code, 0x5e, dst.0, lhs.0, rhs.0),
+            // xmm2, xmm3/m64`.
+            Insn::VAddSd { dst, lhs, rhs } => vex_rr(code, F2, 0x58, dst.0, lhs.0, rhs.0),
+            Insn::VSubSd { dst, lhs, rhs } => vex_rr(code, F2, 0x5c, dst.0, lhs.0, rhs.0),
+            Insn::VMulSd { dst, lhs, rhs } => vex_rr(code, F2, 0x59, dst.0, lhs.0, rhs.0),
+            Insn::VDivSd { dst, lhs, rhs } => vex_rr(code, F2, 0x5e, dst.0, lhs.0, rhs.0),
             // VEX.LIG.F2.0F 51 /r = `vsqrtsd xmm1, xmm2, xmm3/m64`
-            Insn::VSqrtSd { dst, src } => vex_sd(code, 0x51, dst.0, src.0, src.0),
-            // 66 0F 2E /r = `ucomisd xmm1, xmm2/m64`, ModRM.reg is lhs.
-            Insn::Ucomisd { lhs, rhs } => sse(code, 0x66, 0x2e, lhs.0, rhs.0),
-            // 0F 28 /r = `movaps xmm1, xmm2/m128`, ModRM.reg is dst.
-            Insn::Movaps { dst, src } => sse_ps(code, 0x28, dst.0, src.0),
-            // 0F 57 /r = `xorps xmm1, xmm2/m128`.
-            Insn::Zeroxmm { dst } => sse_ps(code, 0x57, dst.0, dst.0),
-            // 66 REX.W 0F 6E /r = `movq xmm, r/m64`. REX.W is what makes it
-            // a 64-bit move (without it the same opcode is `movd`), so this
-            // doesn't go through [`sse`], which emits REX only for high regs.
-            Insn::MovqToXmm { dst, src } => {
-                code.extend_from_slice(&[0x66, rex(dst.0, src.0), 0x0f, 0x6e, modrm(dst.0, src.0)]);
+            Insn::VSqrtSd { dst, src } => vex_rr(code, F2, 0x51, dst.0, src.0, src.0),
+            // VEX.LIG.66.0F 2E /r = `vucomisd xmm1, xmm2/m64`, ModRM.reg is lhs.
+            Insn::Ucomisd { lhs, rhs } => vex_rr(code, P66, 0x2e, lhs.0, 0, rhs.0),
+            // VEX.128.0F 28 /r = `vmovaps xmm1, xmm2/m128`, ModRM.reg is dst. 29 is the store
+            // form with the operands swapped, a high src in ModRM.reg keeps the two byte VEX.
+            Insn::Movaps { dst, src } if src.0 >= 8 && dst.0 < 8 => {
+                vex_rr(code, NP, 0x29, src.0, 0, dst.0)
             }
-            // 66 REX.W 0F 7E /r = `movq r/m64, xmm`, ModRM.reg is the xmm src.
-            Insn::MovqFromXmm { dst, src } => {
-                code.extend_from_slice(&[0x66, rex(src.0, dst.0), 0x0f, 0x7e, modrm(src.0, dst.0)]);
-            }
-            // F2 REX.W 0F 2A /r = `cvtsi2sd xmm, r/m64`, REX.W for the 64-bit int.
-            Insn::Cvtsi2sd { dst, src } => {
-                code.extend_from_slice(&[0xf2, rex(dst.0, src.0), 0x0f, 0x2a, modrm(dst.0, src.0)]);
-            }
-            // F2 REX.W 0F 2C /r = `cvttsd2si r64, xmm/m64`, ModRM.reg is the GPR dst.
-            Insn::Cvttsd2si { dst, src } => {
-                code.extend_from_slice(&[0xf2, rex(dst.0, src.0), 0x0f, 0x2c, modrm(dst.0, src.0)]);
-            }
+            Insn::Movaps { dst, src } => vex_rr(code, NP, 0x28, dst.0, 0, src.0),
+            // VEX.128.0F 57 /r = `vxorps xmm1, xmm2, xmm3/m128`.
+            Insn::Zeroxmm { dst } => vex_rr(code, NP, 0x57, dst.0, dst.0, dst.0),
+            // VEX.128.66.0F.W1 6E /r = `vmovq xmm, r/m64`, W1 makes it 64-bit (W0 is `vmovd`).
+            Insn::MovqToXmm { dst, src } => vex_rr(code, P66 | W1, 0x6e, dst.0, 0, src.0),
+            // VEX.128.66.0F.W1 7E /r = `vmovq r/m64, xmm`, ModRM.reg is the xmm src.
+            Insn::MovqFromXmm { dst, src } => vex_rr(code, P66 | W1, 0x7e, src.0, 0, dst.0),
+            // VEX.LIG.F2.0F.W1 2A /r = `vcvtsi2sd xmm1, xmm2, r/m64`, the high lane comes from
+            // xmm2, dst here.
+            Insn::Cvtsi2sd { dst, src } => vex_rr(code, F2 | W1, 0x2a, dst.0, dst.0, src.0),
+            // VEX.LIG.F2.0F.W1 2C /r = `vcvttsd2si r64, xmm1/m64`, ModRM.reg is the GPR dst.
+            Insn::Cvttsd2si { dst, src } => vex_rr(code, F2 | W1, 0x2c, dst.0, 0, src.0),
         }
     }
 }
@@ -795,64 +788,64 @@ fn reg_reg<A: Allocator>(code: &mut Vec<u8, A>, opcode: u8, reg: u8, rm: u8) {
     code.extend_from_slice(&[rex(reg, rm), opcode, modrm(reg, rm)]);
 }
 
-/// Register-register SSE op: `prefix [REX] 0F opcode ModRM(reg, rm)`.
-///
-/// The mandatory `prefix` (`f2` for scalar double, `66` for packed integer)
-/// goes before REX, which here only carries the high register bits: SSE ops
-/// ignore REX.W, so the prefix is dropped when neither register needs it.
-/// For the two-xmm ops `reg` is dst and `rm` is src.
-fn sse<A: Allocator>(code: &mut Vec<u8, A>, prefix: u8, opcode: u8, reg: u8, rm: u8) {
-    code.push(prefix);
-    sse_ps(code, opcode, reg, rm);
-}
+/// VEX `pp` field, the legacy prefix it replaces.
+const NP: u8 = 0b00;
+const P66: u8 = 0b01;
+const F3: u8 = 0b10;
+const F2: u8 = 0b11;
+/// VEX `W`, or'd into `pp`; widens a GPR operand to 64 bits.
+const W1: u8 = 0x80;
 
-/// [`sse`] without a prefix: the packed single ops, whose full register forms
-/// also serve doubles.
-fn sse_ps<A: Allocator>(code: &mut Vec<u8, A>, opcode: u8, reg: u8, rm: u8) {
-    if reg >= 8 || rm >= 8 {
-        code.push(0x40 | (u8::from(reg >= 8) << 2) | u8::from(rm >= 8));
-    }
-    code.extend_from_slice(&[0x0f, opcode, modrm(reg, rm)]);
-}
+/// VEX `mmmmm` field, the opcode map.
+const M0F: u8 = 0b00001;
+const M0F38: u8 = 0b00010;
 
-/// Three-operand scalar double AVX op: `VEX opcode ModRM(reg, rm)`, with the
-/// second operand in `VEX.vvvv`.
-///
-/// VEX replaces both the `f2` prefix (`pp=11`) and REX, storing the high
-/// register bits inverted. The two byte form `c5` only has room for `R`, so
-/// an `rm >= 8` needs the three byte form `c4`, which adds `X`, `B` and the
-/// opcode map (`00001` for `0f`):
+/// VEX prefix: replaces both the mandatory prefix (`pp`) and REX, storing the high register bits
+/// (`R` for ModRM.reg, `X` for SIB.index, `B` for ModRM.r/m or SIB.base) and the extra source
+/// `vvvv` inverted. `w_pp` is `pp` with [`W1`] or'd in for 64-bit GPR operands. The two byte
+/// form `c5` only has room for `R` and implies map `0f` and `W0`, so a high `index` or `rm`,
+/// `W1` or another map needs the three byte form `c4`. `L` stays 0: every op here is scalar or
+/// 128-bit, which also zeroes the upper ymm bits, so the code never needs `vzeroupper`.
 ///
 /// ```text
 /// c5 [R vvvv L pp]
 /// c4 [R X B mmmmm] [W vvvv L pp]
 /// ```
+fn vex<A: Allocator>(
+    code: &mut Vec<u8, A>,
+    map: u8,
+    w_pp: u8,
+    reg: u8,
+    index: u8,
+    rm: u8,
+    vvvv: u8,
+) {
+    let r = u8::from(reg < 8) << 7;
+    let w_vvvv_pp = ((!vvvv & 0xf) << 3) | w_pp;
+    if index < 8 && rm < 8 && map == M0F && w_pp & W1 == 0 {
+        code.extend_from_slice(&[0xc5, r | w_vvvv_pp]);
+    } else {
+        let xb = (u8::from(index < 8) << 6) | (u8::from(rm < 8) << 5);
+        code.extend_from_slice(&[0xc4, r | xb | map, w_vvvv_pp]);
+    }
+}
+
+/// Register-direct map `0f` VEX op: `VEX opcode ModRM(reg, rm)`, `vvvv` 0 when the op has no
+/// extra source.
+fn vex_rr<A: Allocator>(code: &mut Vec<u8, A>, w_pp: u8, opcode: u8, reg: u8, vvvv: u8, rm: u8) {
+    vex(code, M0F, w_pp, reg, 0, rm, vvvv);
+    code.extend_from_slice(&[opcode, modrm(reg, rm)]);
+}
+
 fn f3_0f<A: Allocator>(code: &mut Vec<u8, A>, opcode: u8, reg: u8, rm: u8) {
     code.extend_from_slice(&[0xf3, rex(reg, rm), 0x0f, opcode, modrm(reg, rm)]);
 }
 
-/// `VEX.LZ.pp.0F38.W1 F7 /r`, the shlx/sarx/shrx family: `pp` picks the shift (01 shlx, 10 sarx,
-/// 11 shrx), `vvvv` holds the count.
+/// `VEX.LZ.pp.0F38.W1 F7 /r`, the shlx/sarx/shrx family: `pp` picks the shift ([`P66`] shlx,
+/// [`F3`] sarx, [`F2`] shrx), `vvvv` holds the count.
 fn vex_bmi2<A: Allocator>(code: &mut Vec<u8, A>, pp: u8, reg: u8, vvvv: u8, rm: u8) {
-    let rxb = (u8::from(reg < 8) << 7) | 0x40 | (u8::from(rm < 8) << 5);
-    code.extend_from_slice(&[
-        0xc4,
-        rxb | 0b00010,
-        0x80 | ((!vvvv & 0xf) << 3) | pp,
-        0xf7,
-        modrm(reg, rm),
-    ]);
-}
-
-fn vex_sd<A: Allocator>(code: &mut Vec<u8, A>, opcode: u8, reg: u8, vvvv: u8, rm: u8) {
-    let r = u8::from(reg < 8) << 7;
-    let vvvv_pp = ((!vvvv & 0xf) << 3) | 0b11;
-    if rm < 8 {
-        code.extend_from_slice(&[0xc5, r | vvvv_pp]);
-    } else {
-        code.extend_from_slice(&[0xc4, r | 0x40 | 0x01, vvvv_pp]);
-    }
-    code.extend_from_slice(&[opcode, modrm(reg, rm)]);
+    vex(code, M0F38, pp | W1, reg, 0, rm, vvvv);
+    code.extend_from_slice(&[0xf7, modrm(reg, rm)]);
 }
 
 /// Register-immediate op: `REX.W 0x81 /digit r/m64, imm32`.
@@ -880,14 +873,11 @@ fn mem_disp<A: Allocator>(code: &mut Vec<u8, A>, opcode: u8, reg: u8, base: u8, 
     mem_operand(code, reg, base, offset);
 }
 
-/// `movsd` between xmm `reg` and `[base + offset]` (opcode 0x10 load, 0x11 store). `F2 0F op`,
-/// with a REX only for extended registers since W means nothing here.
+/// `vmovsd` between xmm `reg` and `[base + offset]` (opcode 0x10 load, 0x11 store),
+/// `VEX.LIG.F2.0F op`.
 fn movsd_mem<A: Allocator>(code: &mut Vec<u8, A>, opcode: u8, reg: u8, base: u8, offset: u32) {
-    code.push(0xf2);
-    if reg >= 8 || base >= 8 {
-        code.push(rex(reg, base) & !0x08);
-    }
-    code.extend_from_slice(&[0x0f, opcode]);
+    vex(code, M0F, F2, reg, 0, base, 0);
+    code.push(opcode);
     mem_operand(code, reg, base, offset);
 }
 
@@ -999,8 +989,8 @@ mod tests {
     }
 
     #[test]
-    /// Scalar double ops, bytes checked against gas.
-    fn sse_encodings() {
+    /// Scalar double ops, bytes checked against llvm-mc.
+    fn double_compare_encodings() {
         use super::Xmm;
 
         assert_eq!(
@@ -1008,22 +998,22 @@ mod tests {
                 lhs: Xmm(0),
                 rhs: Xmm(1)
             }),
-            [0x66, 0x0f, 0x2e, 0xc1]
-        ); // ucomisd xmm0,xmm1
+            [0xc5, 0xf9, 0x2e, 0xc1]
+        ); // vucomisd xmm0,xmm1
         assert_eq!(
             enc(Insn::Ucomisd {
                 lhs: Xmm(2),
                 rhs: Xmm(9)
             }),
-            [0x66, 0x41, 0x0f, 0x2e, 0xd1]
-        ); // ucomisd xmm2,xmm9
+            [0xc4, 0xc1, 0x79, 0x2e, 0xd1]
+        ); // vucomisd xmm2,xmm9
         assert_eq!(
             enc(Insn::Ucomisd {
                 lhs: Xmm(12),
                 rhs: Xmm(3)
             }),
-            [0x66, 0x44, 0x0f, 0x2e, 0xe3]
-        ); // ucomisd xmm12,xmm3
+            [0xc5, 0x79, 0x2e, 0xe3]
+        ); // vucomisd xmm12,xmm3
     }
 
     #[test]
@@ -1096,8 +1086,8 @@ mod tests {
     }
 
     #[test]
-    /// Double moves between xmm, from a GPR and to and from memory, bytes checked against gas.
-    fn sse_move_encodings() {
+    /// Double moves between xmm, from a GPR and to and from memory, bytes checked against llvm-mc.
+    fn double_move_encodings() {
         use super::{R9, R12, RAX, RBP, RBX, RCX, Xmm};
 
         assert_eq!(
@@ -1106,129 +1096,129 @@ mod tests {
                 base: RCX,
                 offset: 8
             }),
-            [0xf2, 0x0f, 0x10, 0x41, 0x08]
-        ); // movsd xmm0,[rcx+8]
+            [0xc5, 0xfb, 0x10, 0x41, 0x08]
+        ); // vmovsd xmm0,[rcx+8]
         assert_eq!(
             enc(Insn::StoreMemSd {
                 base: RCX,
                 offset: 8,
                 src: Xmm(2)
             }),
-            [0xf2, 0x0f, 0x11, 0x51, 0x08]
-        ); // movsd [rcx+8],xmm2
+            [0xc5, 0xfb, 0x11, 0x51, 0x08]
+        ); // vmovsd [rcx+8],xmm2
         assert_eq!(
             enc(Insn::LoadMemSd {
                 dst: Xmm(9),
                 base: R12,
                 offset: 0x100
             }),
-            [0xf2, 0x45, 0x0f, 0x10, 0x8c, 0x24, 0x00, 0x01, 0x00, 0x00]
-        ); // movsd xmm9,[r12+0x100]
+            [0xc4, 0x41, 0x7b, 0x10, 0x8c, 0x24, 0x00, 0x01, 0x00, 0x00]
+        ); // vmovsd xmm9,[r12+0x100]
         assert_eq!(
             enc(Insn::StoreMemSd {
                 base: RBP,
                 offset: 0,
                 src: Xmm(15)
             }),
-            [0xf2, 0x44, 0x0f, 0x11, 0x7d, 0x00]
-        ); // movsd [rbp+0],xmm15
+            [0xc5, 0x7b, 0x11, 0x7d, 0x00]
+        ); // vmovsd [rbp+0],xmm15
 
         assert_eq!(
             enc(Insn::MovqFromXmm {
                 dst: RAX,
                 src: Xmm(3)
             }),
-            [0x66, 0x48, 0x0f, 0x7e, 0xd8]
-        ); // movq rax,xmm3
+            [0xc4, 0xe1, 0xf9, 0x7e, 0xd8]
+        ); // vmovq rax,xmm3
         assert_eq!(
             enc(Insn::MovqFromXmm {
                 dst: R12,
                 src: Xmm(9)
             }),
-            [0x66, 0x4d, 0x0f, 0x7e, 0xcc]
-        ); // movq r12,xmm9
+            [0xc4, 0x41, 0xf9, 0x7e, 0xcc]
+        ); // vmovq r12,xmm9
         assert_eq!(
             enc(Insn::Cvtsi2sd {
                 dst: Xmm(0),
                 src: RAX
             }),
-            [0xf2, 0x48, 0x0f, 0x2a, 0xc0]
-        ); // cvtsi2sd xmm0,rax
+            [0xc4, 0xe1, 0xfb, 0x2a, 0xc0]
+        ); // vcvtsi2sd xmm0,xmm0,rax
         assert_eq!(
             enc(Insn::Cvtsi2sd {
                 dst: Xmm(3),
                 src: R12
             }),
-            [0xf2, 0x49, 0x0f, 0x2a, 0xdc]
-        ); // cvtsi2sd xmm3,r12
+            [0xc4, 0xc1, 0xe3, 0x2a, 0xdc]
+        ); // vcvtsi2sd xmm3,xmm3,r12
         assert_eq!(
             enc(Insn::Cvtsi2sd {
                 dst: Xmm(9),
                 src: RBX
             }),
-            [0xf2, 0x4c, 0x0f, 0x2a, 0xcb]
-        ); // cvtsi2sd xmm9,rbx
+            [0xc4, 0x61, 0xb3, 0x2a, 0xcb]
+        ); // vcvtsi2sd xmm9,xmm9,rbx
         assert_eq!(
             enc(Insn::Cvttsd2si {
                 dst: RBX,
                 src: Xmm(0)
             }),
-            [0xf2, 0x48, 0x0f, 0x2c, 0xd8]
-        ); // cvttsd2si rbx,xmm0
+            [0xc4, 0xe1, 0xfb, 0x2c, 0xd8]
+        ); // vcvttsd2si rbx,xmm0
         assert_eq!(
             enc(Insn::Cvttsd2si {
                 dst: R12,
                 src: Xmm(9)
             }),
-            [0xf2, 0x4d, 0x0f, 0x2c, 0xe1]
-        ); // cvttsd2si r12,xmm9
+            [0xc4, 0x41, 0xfb, 0x2c, 0xe1]
+        ); // vcvttsd2si r12,xmm9
         assert_eq!(
             enc(Insn::Movaps {
                 dst: Xmm(0),
                 src: Xmm(1)
             }),
-            [0x0f, 0x28, 0xc1]
-        ); // movaps xmm0,xmm1
+            [0xc5, 0xf8, 0x28, 0xc1]
+        ); // vmovaps xmm0,xmm1
         assert_eq!(
             enc(Insn::Movaps {
                 dst: Xmm(2),
                 src: Xmm(9)
             }),
-            [0x41, 0x0f, 0x28, 0xd1]
-        ); // movaps xmm2,xmm9
+            [0xc5, 0x78, 0x29, 0xca]
+        ); // vmovaps xmm2,xmm9
         assert_eq!(
             enc(Insn::Movaps {
                 dst: Xmm(12),
                 src: Xmm(3)
             }),
-            [0x44, 0x0f, 0x28, 0xe3]
-        ); // movaps xmm12,xmm3
-        assert_eq!(enc(Insn::Zeroxmm { dst: Xmm(0) }), [0x0f, 0x57, 0xc0]); // xorps xmm0,xmm0
+            [0xc5, 0x78, 0x28, 0xe3]
+        ); // vmovaps xmm12,xmm3
+        assert_eq!(enc(Insn::Zeroxmm { dst: Xmm(0) }), [0xc5, 0xf8, 0x57, 0xc0]); // vxorps xmm0,xmm0,xmm0
         assert_eq!(
             enc(Insn::Zeroxmm { dst: Xmm(11) }),
-            [0x45, 0x0f, 0x57, 0xdb]
-        ); // xorps xmm11,xmm11
+            [0xc4, 0x41, 0x20, 0x57, 0xdb]
+        ); // vxorps xmm11,xmm11,xmm11
         assert_eq!(
             enc(Insn::MovqToXmm {
                 dst: Xmm(3),
                 src: RAX
             }),
-            [0x66, 0x48, 0x0f, 0x6e, 0xd8]
-        ); // movq xmm3,rax
+            [0xc4, 0xe1, 0xf9, 0x6e, 0xd8]
+        ); // vmovq xmm3,rax
         assert_eq!(
             enc(Insn::MovqToXmm {
                 dst: Xmm(10),
                 src: R12
             }),
-            [0x66, 0x4d, 0x0f, 0x6e, 0xd4]
-        ); // movq xmm10,r12
+            [0xc4, 0x41, 0xf9, 0x6e, 0xd4]
+        ); // vmovq xmm10,r12
         assert_eq!(
             enc(Insn::MovqToXmm {
                 dst: Xmm(1),
                 src: R9
             }),
-            [0x66, 0x49, 0x0f, 0x6e, 0xc9]
-        ); // movq xmm1,r9
+            [0xc4, 0xc1, 0xf9, 0x6e, 0xc9]
+        ); // vmovq xmm1,r9
     }
 
     #[test]
@@ -1436,8 +1426,8 @@ mod tests {
                 scale: 3,
                 disp: 8
             }),
-            [0xf2, 0x0f, 0x10, 0x4c, 0xd1, 0x08]
-        ); // movsd xmm1,[rcx+rdx*8+8]
+            [0xc5, 0xfb, 0x10, 0x4c, 0xd1, 0x08]
+        ); // vmovsd xmm1,[rcx+rdx*8+8]
         assert_eq!(
             enc(Insn::LoadScaledSd {
                 dst: Xmm(9),
@@ -1446,8 +1436,8 @@ mod tests {
                 scale: 3,
                 disp: 16
             }),
-            [0xf2, 0x47, 0x0f, 0x10, 0x4c, 0xd4, 0x10]
-        ); // movsd xmm9,[r12+r10*8+16]
+            [0xc4, 0x01, 0x7b, 0x10, 0x4c, 0xd4, 0x10]
+        ); // vmovsd xmm9,[r12+r10*8+16]
         assert_eq!(enc(Insn::JmpReg { reg: RAX }), [0xff, 0xe0]); // jmp rax
         assert_eq!(enc(Insn::JmpReg { reg: R11 }), [0x41, 0xff, 0xe3]); // jmp r11
 
