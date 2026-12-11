@@ -1,7 +1,7 @@
 import "testing"
 import "math"
 import "str"
-import "opt"
+import "result"
 
 # Everything in here compiles to native code, see NRFC/jit.md for the progress table.
 
@@ -147,7 +147,7 @@ testing.assert(shout("garden") == 7)
 
 #! A builtin taking and returning slot generics.
 fn or_zero(n:Int) Int {
-    opt.or(opt.some(n) 0)
+    result.or(result.some(n) 0)
 }
 
 testing.assert(or_zero(42) == 42)

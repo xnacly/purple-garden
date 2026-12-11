@@ -37,7 +37,7 @@
   - [ ] sum
   - [ ] flat
   - [ ] get(idx) -> Option<T>
-- [ ] opt(T)
+- [ ] result(T)
   - [ ] some(T) -> Option<T>
   - [ ] none() -> Option<()>
   - [ ] is_some(Option<T>) -> bool

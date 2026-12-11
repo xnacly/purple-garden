@@ -1,11 +1,11 @@
-pub use self::opt::PACKAGE;
+pub use self::result::PACKAGE;
 
 #[purple_garden_macros::pg_pkg(runtime = purple_garden_runtime)]
-/// Package opt creates, inspects, unpacks and modifies optionals.
-// TODO: opt.some and opt.none should lower to ir nodes instead of builtin calls. opt.none has no
-// argument to bind T from, so it needs T from its context before it can exist.
+/// Package result creates, inspects, unpacks and modifies optionals.
+// TODO: result.some and result.none should lower to ir nodes instead of builtin calls. result.none
+// has no argument to bind T from, so it needs T from its context before it can exist.
 #[allow(clippy::module_inception)]
-pub mod opt {
+pub mod result {
     use purple_garden_runtime::Slot;
 
     /// Wraps `inner` in an optional.
@@ -13,9 +13,9 @@ pub mod opt {
     /// ## Examples
     ///
     /// ```garden
-    /// import "opt"
+    /// import "result"
     ///
-    /// opt.some(42)
+    /// result.some(42)
     /// ```
     #[pg_fn(with_slots)]
     pub fn some(inner: Slot<"T">) -> Option<Slot<"T">> {
@@ -27,9 +27,9 @@ pub mod opt {
     /// ## Examples
     ///
     /// ```garden
-    /// import ("opt" "str")
+    /// import ("result" "str")
     ///
-    /// opt.or(str.get("garden" 9) 0)
+    /// result.or(str.get("garden" 9) 0)
     /// ```
     #[pg_fn(with_slots)]
     pub fn or(opt: Option<Slot<"T">>, default: Slot<"T">) -> Slot<"T"> {

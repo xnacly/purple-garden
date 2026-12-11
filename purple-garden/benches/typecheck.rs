@@ -70,9 +70,9 @@ fn synth_idents() -> Vec<u8> {
 }
 
 fn synth_generic_calls() -> Vec<u8> {
-    let mut src = String::from("import \"opt\"\n");
+    let mut src = String::from("import \"result\"\n");
     for i in 0..SYNTH_LINES {
-        src.push_str(&format!("let v{i} = opt.some({i})\n"));
+        src.push_str(&format!("let v{i} = result.some({i})\n"));
     }
     src.into_bytes()
 }
@@ -80,9 +80,9 @@ fn synth_generic_calls() -> Vec<u8> {
 /// One expression wrapped `SYNTH_DEPTH` times, so every level binds `T` to a one-deeper
 /// `Option` chain and the return type grows with the nesting
 fn synth_generic_deep() -> Vec<u8> {
-    let mut src = String::from("import \"opt\"\nlet v = ");
+    let mut src = String::from("import \"result\"\nlet v = ");
     for _ in 0..SYNTH_DEPTH {
-        src.push_str("opt.some(");
+        src.push_str("result.some(");
     }
     src.push('1');
     for _ in 0..SYNTH_DEPTH {

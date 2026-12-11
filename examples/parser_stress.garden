@@ -4,7 +4,7 @@
 # all precedence levels and unary signs, & and |, nested matches, record and
 # array literals, field chains, indexing, casts and strings. Stresses the lexer
 # and parser, each group asserts its results.
-import ("testing" "str" "opt")
+import ("testing" "str" "result")
 
 # group 0: arithmetic towers
 #! Polynomial over a b c with every binary precedence level and nested parentheses
@@ -37,7 +37,7 @@ fn pick_0(n:Int) Int {
 
 #! Builds a record with nested record, array and optional fields.
 fn mk_0(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
-    {id: a pos: {x: a * 2 y: -a} tags: ["g0" "tag" "x"] score: opt.some(a + 2)}
+    {id: a pos: {x: a * 2 y: -a} tags: ["g0" "tag" "x"] score: result.some(a + 2)}
 }
 
 #! Sums x - y over ps[i..n].
@@ -54,7 +54,7 @@ fn use_0(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_0(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 # group 1: arithmetic towers
@@ -88,7 +88,7 @@ fn pick_1(n:Int) Int {
 
 #! Builds a record with nested record, array and optional fields.
 fn mk_1(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
-    {id: a pos: {x: a * 2 y: -a} tags: ["g1" "tag" "x"] score: opt.some(a + 3)}
+    {id: a pos: {x: a * 2 y: -a} tags: ["g1" "tag" "x"] score: result.some(a + 3)}
 }
 
 #! Sums x - y over ps[i..n].
@@ -105,7 +105,7 @@ fn use_1(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_1(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 # group 2: arithmetic towers
@@ -139,7 +139,7 @@ fn pick_2(n:Int) Int {
 
 #! Builds a record with nested record, array and optional fields.
 fn mk_2(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
-    {id: a pos: {x: a * 2 y: -a} tags: ["g2" "tag" "x"] score: opt.some(a + 4)}
+    {id: a pos: {x: a * 2 y: -a} tags: ["g2" "tag" "x"] score: result.some(a + 4)}
 }
 
 #! Sums x - y over ps[i..n].
@@ -156,7 +156,7 @@ fn use_2(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_2(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 # group 3: arithmetic towers
@@ -190,7 +190,7 @@ fn pick_3(n:Int) Int {
 
 #! Builds a record with nested record, array and optional fields.
 fn mk_3(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
-    {id: a pos: {x: a * 2 y: -a} tags: ["g3" "tag" "x"] score: opt.some(a + 5)}
+    {id: a pos: {x: a * 2 y: -a} tags: ["g3" "tag" "x"] score: result.some(a + 5)}
 }
 
 #! Sums x - y over ps[i..n].
@@ -207,7 +207,7 @@ fn use_3(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_3(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 # group 4: arithmetic towers
@@ -241,7 +241,7 @@ fn pick_4(n:Int) Int {
 
 #! Builds a record with nested record, array and optional fields.
 fn mk_4(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
-    {id: a pos: {x: a * 2 y: -a} tags: ["g4" "tag" "x"] score: opt.some(a + 6)}
+    {id: a pos: {x: a * 2 y: -a} tags: ["g4" "tag" "x"] score: result.some(a + 6)}
 }
 
 #! Sums x - y over ps[i..n].
@@ -258,7 +258,7 @@ fn use_4(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_4(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 # group 5: arithmetic towers
@@ -292,7 +292,7 @@ fn pick_5(n:Int) Int {
 
 #! Builds a record with nested record, array and optional fields.
 fn mk_5(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
-    {id: a pos: {x: a * 2 y: -a} tags: ["g5" "tag" "x"] score: opt.some(a + 7)}
+    {id: a pos: {x: a * 2 y: -a} tags: ["g5" "tag" "x"] score: result.some(a + 7)}
 }
 
 #! Sums x - y over ps[i..n].
@@ -309,7 +309,7 @@ fn use_5(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_5(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 # group 6: arithmetic towers
@@ -343,7 +343,7 @@ fn pick_6(n:Int) Int {
 
 #! Builds a record with nested record, array and optional fields.
 fn mk_6(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
-    {id: a pos: {x: a * 2 y: -a} tags: ["g6" "tag" "x"] score: opt.some(a + 8)}
+    {id: a pos: {x: a * 2 y: -a} tags: ["g6" "tag" "x"] score: result.some(a + 8)}
 }
 
 #! Sums x - y over ps[i..n].
@@ -360,7 +360,7 @@ fn use_6(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_6(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 # group 7: arithmetic towers
@@ -394,7 +394,7 @@ fn pick_7(n:Int) Int {
 
 #! Builds a record with nested record, array and optional fields.
 fn mk_7(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
-    {id: a pos: {x: a * 2 y: -a} tags: ["g7" "tag" "x"] score: opt.some(a + 2)}
+    {id: a pos: {x: a * 2 y: -a} tags: ["g7" "tag" "x"] score: result.some(a + 2)}
 }
 
 #! Sums x - y over ps[i..n].
@@ -411,7 +411,7 @@ fn use_7(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_7(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 # group 8: arithmetic towers
@@ -445,7 +445,7 @@ fn pick_8(n:Int) Int {
 
 #! Builds a record with nested record, array and optional fields.
 fn mk_8(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
-    {id: a pos: {x: a * 2 y: -a} tags: ["g8" "tag" "x"] score: opt.some(a + 3)}
+    {id: a pos: {x: a * 2 y: -a} tags: ["g8" "tag" "x"] score: result.some(a + 3)}
 }
 
 #! Sums x - y over ps[i..n].
@@ -462,7 +462,7 @@ fn use_8(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_8(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 # group 9: arithmetic towers
@@ -496,7 +496,7 @@ fn pick_9(n:Int) Int {
 
 #! Builds a record with nested record, array and optional fields.
 fn mk_9(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
-    {id: a pos: {x: a * 2 y: -a} tags: ["g9" "tag" "x"] score: opt.some(a + 4)}
+    {id: a pos: {x: a * 2 y: -a} tags: ["g9" "tag" "x"] score: result.some(a + 4)}
 }
 
 #! Sums x - y over ps[i..n].
@@ -513,7 +513,7 @@ fn use_9(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_9(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 # group 10: arithmetic towers
@@ -547,7 +547,7 @@ fn pick_10(n:Int) Int {
 
 #! Builds a record with nested record, array and optional fields.
 fn mk_10(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
-    {id: a pos: {x: a * 2 y: -a} tags: ["g10" "tag" "x"] score: opt.some(a + 5)}
+    {id: a pos: {x: a * 2 y: -a} tags: ["g10" "tag" "x"] score: result.some(a + 5)}
 }
 
 #! Sums x - y over ps[i..n].
@@ -564,7 +564,7 @@ fn use_10(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_10(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 # group 11: arithmetic towers
@@ -598,7 +598,7 @@ fn pick_11(n:Int) Int {
 
 #! Builds a record with nested record, array and optional fields.
 fn mk_11(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
-    {id: a pos: {x: a * 2 y: -a} tags: ["g11" "tag" "x"] score: opt.some(a + 6)}
+    {id: a pos: {x: a * 2 y: -a} tags: ["g11" "tag" "x"] score: result.some(a + 6)}
 }
 
 #! Sums x - y over ps[i..n].
@@ -615,7 +615,7 @@ fn use_11(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_11(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 # group 12: arithmetic towers
@@ -649,7 +649,7 @@ fn pick_12(n:Int) Int {
 
 #! Builds a record with nested record, array and optional fields.
 fn mk_12(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
-    {id: a pos: {x: a * 2 y: -a} tags: ["g12" "tag" "x"] score: opt.some(a + 7)}
+    {id: a pos: {x: a * 2 y: -a} tags: ["g12" "tag" "x"] score: result.some(a + 7)}
 }
 
 #! Sums x - y over ps[i..n].
@@ -666,7 +666,7 @@ fn use_12(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_12(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 # group 13: arithmetic towers
@@ -700,7 +700,7 @@ fn pick_13(n:Int) Int {
 
 #! Builds a record with nested record, array and optional fields.
 fn mk_13(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
-    {id: a pos: {x: a * 2 y: -a} tags: ["g13" "tag" "x"] score: opt.some(a + 8)}
+    {id: a pos: {x: a * 2 y: -a} tags: ["g13" "tag" "x"] score: result.some(a + 8)}
 }
 
 #! Sums x - y over ps[i..n].
@@ -717,7 +717,7 @@ fn use_13(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_13(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 # group 14: arithmetic towers
@@ -751,7 +751,7 @@ fn pick_14(n:Int) Int {
 
 #! Builds a record with nested record, array and optional fields.
 fn mk_14(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
-    {id: a pos: {x: a * 2 y: -a} tags: ["g14" "tag" "x"] score: opt.some(a + 2)}
+    {id: a pos: {x: a * 2 y: -a} tags: ["g14" "tag" "x"] score: result.some(a + 2)}
 }
 
 #! Sums x - y over ps[i..n].
@@ -768,7 +768,7 @@ fn use_14(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_14(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 # group 15: arithmetic towers
@@ -802,7 +802,7 @@ fn pick_15(n:Int) Int {
 
 #! Builds a record with nested record, array and optional fields.
 fn mk_15(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
-    {id: a pos: {x: a * 2 y: -a} tags: ["g15" "tag" "x"] score: opt.some(a + 3)}
+    {id: a pos: {x: a * 2 y: -a} tags: ["g15" "tag" "x"] score: result.some(a + 3)}
 }
 
 #! Sums x - y over ps[i..n].
@@ -819,7 +819,7 @@ fn use_15(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_15(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 # group 16: arithmetic towers
@@ -853,7 +853,7 @@ fn pick_16(n:Int) Int {
 
 #! Builds a record with nested record, array and optional fields.
 fn mk_16(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
-    {id: a pos: {x: a * 2 y: -a} tags: ["g16" "tag" "x"] score: opt.some(a + 4)}
+    {id: a pos: {x: a * 2 y: -a} tags: ["g16" "tag" "x"] score: result.some(a + 4)}
 }
 
 #! Sums x - y over ps[i..n].
@@ -870,7 +870,7 @@ fn use_16(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_16(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 # group 17: arithmetic towers
@@ -904,7 +904,7 @@ fn pick_17(n:Int) Int {
 
 #! Builds a record with nested record, array and optional fields.
 fn mk_17(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
-    {id: a pos: {x: a * 2 y: -a} tags: ["g17" "tag" "x"] score: opt.some(a + 5)}
+    {id: a pos: {x: a * 2 y: -a} tags: ["g17" "tag" "x"] score: result.some(a + 5)}
 }
 
 #! Sums x - y over ps[i..n].
@@ -921,7 +921,7 @@ fn use_17(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_17(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 # group 18: arithmetic towers
@@ -955,7 +955,7 @@ fn pick_18(n:Int) Int {
 
 #! Builds a record with nested record, array and optional fields.
 fn mk_18(a:Int) Record<id:Int pos:Record<x:Int y:Int> tags:Array<Str> score:Option<Int>> {
-    {id: a pos: {x: a * 2 y: -a} tags: ["g18" "tag" "x"] score: opt.some(a + 6)}
+    {id: a pos: {x: a * 2 y: -a} tags: ["g18" "tag" "x"] score: result.some(a + 6)}
 }
 
 #! Sums x - y over ps[i..n].
@@ -972,7 +972,7 @@ fn use_18(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_18(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + opt.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 testing.assert(poly_0(1 2 3) == -389)
