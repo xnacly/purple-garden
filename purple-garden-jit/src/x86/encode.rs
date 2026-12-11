@@ -963,8 +963,12 @@ fn scaled_mem<A: Allocator>(
     }
 }
 
+/// Without a REX, byte registers 4..8 mean ah, ch, dh, bh, so spl, bpl, sil and dil need an
+/// empty one. al, cl, dl and bl need none.
 fn setcc<A: Allocator>(code: &mut Vec<u8, A>, opcode: u8, dst: Reg) {
-    code.push(0x40 | u8::from(dst.0 >= 8));
+    if dst.0 >= 4 {
+        code.push(0x40 | u8::from(dst.0 >= 8));
+    }
     code.extend_from_slice(&[0x0f, opcode, modrm(0, dst.0)]);
 }
 
@@ -1224,7 +1228,7 @@ mod tests {
     #[test]
     /// Signed compares and the immediate multiply, bytes checked against objdump.
     fn compare_and_imul_imm_encodings() {
-        use super::{R8, R9, R10, R12, RAX, RBX, RCX, RSI};
+        use super::{R8, R9, R10, R12, RAX, RBX, RCX, RDI, RSI};
 
         assert_eq!(
             enc(Insn::CmpMem {
@@ -1251,6 +1255,8 @@ mod tests {
         assert_eq!(enc(Insn::Setae { dst: RSI }), [0x40, 0x0f, 0x93, 0xc6]); // setae sil
         assert_eq!(enc(Insn::Setne { dst: RSI }), [0x40, 0x0f, 0x95, 0xc6]); // setne sil
         assert_eq!(enc(Insn::Setne { dst: R8 }), [0x41, 0x0f, 0x95, 0xc0]); // setne r8b
+        assert_eq!(enc(Insn::Sete { dst: RCX }), [0x0f, 0x94, 0xc1]); // sete cl
+        assert_eq!(enc(Insn::Setne { dst: RDI }), [0x40, 0x0f, 0x95, 0xc7]); // setne dil
         assert_eq!(
             enc(Insn::Cmovae { dst: RBX, src: RAX }),
             [0x48, 0x0f, 0x43, 0xd8]
