@@ -142,7 +142,7 @@ pub enum Insn {
         offset: u32,
         src: Reg,
     },
-    /// `lea r{dst}, [r{base} + offset]`
+    /// `lea r{dst}, [r{base} + offset]`, `offset` is sign extended, so `-1 as u32` subtracts one
     LeaMem {
         dst: Reg,
         base: Reg,
@@ -825,9 +825,8 @@ fn movsd_mem<A: Allocator>(code: &mut Vec<u8, A>, opcode: u8, reg: u8, base: u8,
 
 /// ModRM, SIB and displacement of `[base + offset]` with `reg` in ModRM.reg.
 fn mem_operand<A: Allocator>(code: &mut Vec<u8, A>, reg: u8, base: u8, offset: u32) {
-    let disp8 = u8::try_from(offset)
-        .ok()
-        .filter(|offset| *offset <= i8::MAX as u8);
+    // the cpu sign extends both disp8 and disp32
+    let disp8 = i8::try_from(offset as i32).ok().map(|disp| disp as u8);
     let mode = if disp8.is_some() { 0x40 } else { 0x80 };
     // In ModRM, r/m=100 does not mean `rsp` directly; it means a SIB byte
     // follows. That is mandatory for rsp/r12 bases, even without an index.
@@ -1367,6 +1366,14 @@ mod tests {
             }),
             [0x48, 0x8d, 0x41, 0x08]
         ); // lea rax,[rcx+8]
+        assert_eq!(
+            enc(Insn::LeaMem {
+                dst: Reg(0),
+                base: Reg(1),
+                offset: -1i32 as u32
+            }),
+            [0x48, 0x8d, 0x41, 0xff]
+        ); // lea rax,[rcx-1]
         assert_eq!(
             enc(Insn::LoadMem {
                 dst: Reg(8),

@@ -1235,6 +1235,15 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
                 let dst = self.gpr(dst);
 
                 match op {
+                    // a three operand add, unlike add lea sets no flags, nothing reads them
+                    BinOp::IAdd | BinOp::ISub if dst != lhs && imm != i32::MIN => {
+                        let disp = if *op == BinOp::ISub { -imm } else { imm };
+                        self.emit(Insn::LeaMem {
+                            dst,
+                            base: lhs,
+                            offset: disp as u32,
+                        });
+                    }
                     BinOp::IAdd | BinOp::ISub | BinOp::IAnd => {
                         if dst != lhs {
                             self.emit(Insn::Mov { dst, src: lhs });
