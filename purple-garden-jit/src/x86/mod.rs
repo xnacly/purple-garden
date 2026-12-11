@@ -220,6 +220,27 @@ pub fn compile_func<'ir, F: Allocator, S: Allocator + Clone, N: Allocator>(
         }
     }
 
+    buffers
+        .traps
+        .sort_unstable_by_key(|&(_, helper, check)| (helper, check));
+    for refs in buffers.traps.chunk_by(|a, b| (a.1, a.2) == (b.1, b.2)) {
+        let (_, helper, check) = refs[0];
+        let stub = out.len();
+        Insn::Mov { dst: RDI, src: VM }.encode(out);
+        if let Some(imm) = check {
+            Insn::MovAbs { dst: RSI, imm }.encode(out);
+        }
+        Insn::MovAbs {
+            dst: GPR_SCRATCH,
+            imm: helper,
+        }
+        .encode(out);
+        Insn::CallReg { reg: GPR_SCRATCH }.encode(out);
+        for &(rel, ..) in refs {
+            patch_rel32(out, body_at + rel, body_at + rel + 4, stub).expect("within the function");
+        }
+    }
+
     purple_garden_shared::trace!("[jit::x86] compiled {} ({} bytes)", func.name, out.len());
     Some(())
 }
@@ -268,6 +289,8 @@ pub struct Scratch<S: Allocator> {
     tail_refs: Vec<(usize, usize), S>,
     /// Body offsets of the rel32s (native calls) and the native function each calls.
     native_refs: Vec<(usize, usize), S>,
+    /// Body offsets of the rel32s (failed checks) and the helper and check each jumps to.
+    traps: Vec<(usize, u64, Option<u64>), S>,
     /// Jump and lookup tables inlined into the code, as body offsets until the function is laid
     /// out, then as offsets from its first byte.
     tables: Vec<Range<usize>, S>,
@@ -293,6 +316,7 @@ impl<S: Allocator + Clone> Scratch<S> {
             self_refs: Vec::new_in(scratch.clone()),
             tail_refs: Vec::new_in(scratch.clone()),
             native_refs: Vec::new_in(scratch.clone()),
+            traps: Vec::new_in(scratch.clone()),
             tables: Vec::new_in(scratch),
         }
     }
@@ -443,6 +467,7 @@ struct Lowering<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> {
     self_refs: &'a mut Vec<usize, S>,
     tail_refs: &'a mut Vec<(usize, usize), S>,
     native_refs: &'a mut Vec<(usize, usize), S>,
+    traps: &'a mut Vec<(usize, u64, Option<u64>), S>,
     tables: &'a mut Vec<Range<usize>, S>,
 }
 
@@ -471,6 +496,7 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
             self_refs,
             tail_refs,
             native_refs,
+            traps,
             tables,
         } = buffers;
         body.clear();
@@ -480,6 +506,7 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
         self_refs.clear();
         tail_refs.clear();
         native_refs.clear();
+        traps.clear();
         tables.clear();
         Self {
             func,
@@ -508,6 +535,7 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
             self_refs,
             tail_refs,
             native_refs,
+            traps,
             tables,
         }
     }
@@ -546,14 +574,11 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
                 base: VM,
                 offset: purple_garden_runtime::NATIVE_STACK_LIMIT_OFFSET as u32,
             });
-            let fine = encode::jump(self.out, Cond::AboveEq);
-            self.call(
+            self.trap_if(
+                Cond::Below,
                 purple_garden_runtime::jit_trap_stack_overflow as *const () as u64,
-                &[AbiArg::Reg(VM)],
                 None,
             );
-            let resume = self.out.len();
-            patch_rel32(self.out, fine, fine + 4, resume).expect("short forward jump");
         }
 
         for (i, param) in self.func.params.iter().enumerate() {
@@ -1410,11 +1435,11 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
                             );
                         } else {
                             self.emit(Insn::Test { lhs: rhs, rhs });
-                            let nonzero = encode::jump(self.out, Cond::NotZero);
-                            self.trap_div_zero();
-                            let resume = self.out.len();
-                            patch_rel32(self.out, nonzero, nonzero + 4, resume)
-                                .expect("short forward jump");
+                            self.trap_if(
+                                Cond::Zero,
+                                purple_garden_runtime::jit_trap_div_zero as *const () as u64,
+                                None,
+                            );
                         }
                         self.div(*op, dst.id, lhs, Divisor::Reg(rhs));
                     }
@@ -1663,15 +1688,11 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
                             lhs: cond,
                             rhs: cond,
                         });
-                        let holds = encode::jump(self.out, Cond::NotZero);
-                        self.call(
+                        self.trap_if(
+                            Cond::Zero,
                             purple_garden_runtime::jit_trap_assert as *const () as u64,
-                            &[AbiArg::Reg(VM), AbiArg::Imm(*check as u64)],
-                            None,
+                            Some(*check as u64),
                         );
-                        let resume = self.out.len();
-                        patch_rel32(self.out, holds, holds + 4, resume)
-                            .expect("short forward jump");
                         // a Void value is never read, we dont reserve a reg
                         return;
                     }
@@ -1731,14 +1752,11 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
                     offset: 0,
                 });
                 // idx < u(len)
-                let fine = encode::jump(self.out, Cond::Below);
-                self.call(
+                self.trap_if(
+                    Cond::AboveEq,
                     purple_garden_runtime::jit_trap_assert as *const () as u64,
-                    &[AbiArg::Reg(VM), AbiArg::Imm(Check::InBounds as u64)],
-                    None,
+                    Some(Check::InBounds as u64),
                 );
-                let resume = self.out.len();
-                patch_rel32(self.out, fine, fine + 4, resume).expect("short forward jmp");
 
                 let dst = self.def(dst);
                 let dst = self.gpr(dst);
@@ -2508,6 +2526,14 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
             Class::Fpr => Preg::Fpr(0),
         };
         self.take_result(dst, ret, saves);
+    }
+
+    /// Jump to a stub after the function calling `helper(vm, check)` if `cond` holds, so the
+    /// passing check falls through.
+    fn trap_if(&mut self, cond: Cond, helper: u64, check: Option<u64>) {
+        self.calls = true;
+        let rel = encode::jump(self.out, cond);
+        self.traps.push((rel, helper, check));
     }
 
     /// Raise the trap, the helper leaves native code through `jit_abort`:
