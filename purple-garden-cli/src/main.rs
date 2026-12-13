@@ -355,7 +355,9 @@ fn pipeline<A: Pages + Clone>(
 }
 
 /// perf's symbol format for jitted code, see tools/perf/Documentation/jit-interface.txt
-fn write_perf_map(native_code: &[(&str, usize, Vec<u8>, Vec<Range<usize>>)]) -> std::io::Result<()> {
+fn write_perf_map(
+    native_code: &[(&str, usize, Vec<u8>, Vec<Range<usize>>)],
+) -> std::io::Result<()> {
     use std::io::Write;
 
     let path = format!("/tmp/perf-{}.map", std::process::id());

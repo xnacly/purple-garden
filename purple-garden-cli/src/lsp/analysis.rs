@@ -28,6 +28,7 @@ pub(super) struct DocumentAnalysis {
     declaration_docs: Vec<DeclarationDoc>,
     pub(super) package_docs: HashMap<String, PackageDoc>,
     pub(super) imported_packages: Vec<String>,
+    pub(super) imports: Vec<ImportEntry>,
     pub(super) completions: Vec<CompletionEntry>,
     pub(super) record_completions: HashMap<String, RecordCompletion>,
 }
@@ -50,6 +51,13 @@ pub(super) struct HoverEntry {
     pub(super) span: Span,
     pub(super) contents: String,
     pub(super) priority: HoverPriority,
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct ImportEntry {
+    /// covers `import "pkg"` or `import ("pkg" ...)` including the closing paren
+    pub(super) span: Span,
+    pub(super) pkgs: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -118,7 +126,7 @@ impl DocumentState {
         uri: lsp_types::Uri,
         range: lsp_types::Range,
     ) -> lsp_types::CodeActionResponse {
-        super::code_action::actions_for(uri, &self.text, &self.analysis.diagnostics, range)
+        super::code_action::actions_for(uri, &self.text, &self.analysis, range)
     }
 
     pub(super) fn hover_at(&self, position: Position) -> Option<Hover> {

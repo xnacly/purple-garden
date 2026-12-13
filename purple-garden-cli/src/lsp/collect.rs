@@ -2,12 +2,15 @@ use std::collections::HashMap;
 
 use lsp_types::CompletionItemKind;
 use purple_garden_allocators::bump::BumpAlloc;
-use purple_garden_frontend::ast::{Ast, Node, NodeId};
+use purple_garden_frontend::{
+    ast::{Ast, Node, NodeId},
+    diagnostic::Span,
+};
 use purple_garden_ir::ptype::Type;
 use purple_garden_typecheck::TypecheckOutput;
 
 use super::{
-    analysis::{DocumentAnalysis, PackageDoc, PackageFunctionCompletion},
+    analysis::{DocumentAnalysis, ImportEntry, PackageDoc, PackageFunctionCompletion},
     completion,
     definition::DefinitionCollector,
     hover::{
@@ -21,6 +24,9 @@ pub(super) fn collect_frontend_analysis(
     frontend: crate::frontend::FrontendAnalysis<'_, '_>,
     analysis: &mut DocumentAnalysis,
 ) {
+    if let Some(ast) = frontend.ast {
+        collect_imports(ast, analysis);
+    }
     if let (Some(ast), Some(typecheck)) = (frontend.ast, frontend.typecheck) {
         collect_package_docs(ast, analysis);
         for &root in ast.roots {
@@ -30,6 +36,35 @@ pub(super) fn collect_frontend_analysis(
         analysis.add_reference_doc_hovers();
     }
     analysis.diagnostics = frontend.diagnostics.to_vec();
+}
+
+fn collect_imports(ast: &Ast<'_, '_>, analysis: &mut DocumentAnalysis) {
+    for &root in ast.roots {
+        let Node::Import { src, pkgs, .. } = ast.node(root) else {
+            continue;
+        };
+        let start = src.start as usize;
+        let keyword_end = start + src.len as usize;
+        let mut end = pkgs
+            .last()
+            .map_or(keyword_end, |pkg| pkg.start as usize + pkg.len as usize);
+        // grouped imports end at their closing paren, single imports at their only package
+        if ast.src[keyword_end..]
+            .iter()
+            .find(|b| !b.is_ascii_whitespace())
+            == Some(&b'(')
+            && let Some(idx) = ast.src[end..].iter().position(|&b| b == b')')
+        {
+            end += idx + 1;
+        }
+        analysis.imports.push(ImportEntry {
+            span: Span::new(start, end - start),
+            pkgs: pkgs
+                .iter()
+                .map(|pkg| pkg.text(ast.src).to_owned())
+                .collect(),
+        });
+    }
 }
 
 fn collect_package_docs(ast: &Ast<'_, '_>, analysis: &mut DocumentAnalysis) {
