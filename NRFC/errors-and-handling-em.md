@@ -5,21 +5,21 @@ catching exceptions (looking at you Java, C++ and JavaScript):
 
 ```javascript
 function mylanguagesucksandiamanidiot(input) {
-  try {
-    const decoded = decodeURIComponent(input);
+    try {
+        const decoded = decodeURIComponent(input);
 
-    const port = parseInt(decoded, 10);
-    if (isNaN(port) || port <= 0) {
-      throw new Error("Port is not a number or negative");
+        const port = parseInt(decoded, 10);
+        if (isNaN(port) || port <= 0) {
+            throw new Error("Port is not a number or negative");
+        }
+        return port;
+    } catch (e) {
+        throw e;
     }
-    return port;
-  } catch (e) {
-    throw new Error("Something else");
-  }
 }
 
 try {
-    mylanguagesucksandiamanidiot("-1")
+    mylanguagesucksandiamanidiot("")
 } catch (e) {
     console.error(e)
 }
@@ -65,24 +65,41 @@ cleanup:
 ```
 
 And am not particulary fond of the go way of handling errors, though at least
-they are values [error handling and
+they are values, see [error handling and
 go](https://go.dev/blog/error-handling-and-go):
 
 ```go
+package main
+
+import (
+	"errors"
+	"os"
+)
+
 func Read5BytesofAFileWithMe(path string) ([5]byte, error) {
-    f, err := os.Open(path)
-    if err != nil {
-        return nil, err
-    }
-    buf := [5]byte{}
-    amount, err := os.Read(buf[..])
+	buf := [5]byte{}
+
+	f, err := os.Open(path)
+	if err != nil {
+		return buf, err
+	}
+    defer f.Close()
+	amount, err := f.Read(buf[:])
+	if err != nil {
+		return buf, err
+	}
     if amount != 5 {
-        return nil, errors.New("not exactly 5 bytes read")
+        return buf, errors.New("not exactly 5 bytes read")
     }
-    if err != nil {
-        return nil, err
-    }
-    return buf
+	return buf, nil
+}
+
+func main() {
+	if b, err := Read5BytesofAFileWithMe("/etc/hostname"); err != nil {
+		panic(err)
+	} else {
+		println(string(b[:]))
+	}
 }
 ```
 
@@ -92,9 +109,15 @@ themselfs and still have a nicely integrated and performant way of dealing with
 errors, i present: Purple gardens error handling story:
 
 ```garden
-fn unwrap_ze_string(input: Result<Str>) Result<Int> {
-    let inner = try input # dealing with a failure by bubbling it up to the caller
-    Ok(str.len(inner)) # creating a success by wrapping its value
+import ("fs" "result" "str" "bytes")
+
+fn read_5_bytes(path: Str) Result<Str> {
+    # where fs.read(Str) Result<Array<Int> fs.FsError>
+    let b = try fs.read(path) 
+    # where bytes.slice(Array<Int> Int Int) Result<Array<Int>>
+    let b = try bytes.slice(b 0 5) 
+    # where str.from(Array<Int>) Result<Str>
+    Ok(try str.from(b))
 }
 ```
 
