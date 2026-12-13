@@ -74,7 +74,7 @@ fn dead_allocs<F: Allocator, S: Allocator, A: Allocator>(
                 let i = slot(stores, dst.id);
                 stores[i].get_or_insert(0);
             }
-            ir::Instr::Store { base, .. } => {
+            ir::Instr::Store { base, .. } | ir::Instr::StoreImm { base, .. } => {
                 let i = slot(stores, *base);
                 if let Some(count) = &mut stores[i] {
                     *count += 1;
@@ -97,7 +97,7 @@ fn dead_allocs<F: Allocator, S: Allocator, A: Allocator>(
         for instr in &mut block.instructions {
             let id = match instr {
                 ir::Instr::Alloc { dst, .. } => dst.id,
-                ir::Instr::Store { base, .. } => *base,
+                ir::Instr::Store { base, .. } | ir::Instr::StoreImm { base, .. } => *base,
                 _ => continue,
             };
             if dead(id) {

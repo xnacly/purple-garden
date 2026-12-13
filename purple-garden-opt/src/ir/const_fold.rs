@@ -389,24 +389,31 @@ fn try_const_fold<S: Allocator>(
                 return false;
             };
             // the length is the array's first word, stored once by its initialisation
-            let Some(Const::Int(len)) = previous
-                .iter()
-                .find_map(|instr| match instr {
-                    Instr::Store {
-                        src,
-                        base: stored,
-                        offset: 0,
-                        ..
-                    } if stored == base => Some(*src),
-                    _ => None,
-                })
-                .and_then(|src| scratch.const_def(src))
-                .and_then(|def| const_value(previous, def))
-            else {
+            let Some(len) = previous.iter().find_map(|instr| match instr {
+                Instr::Store {
+                    src,
+                    base: stored,
+                    offset: 0,
+                    ..
+                } if stored == base => scratch
+                    .const_def(*src)
+                    .and_then(|def| const_value(previous, def))
+                    .and_then(|len| match len {
+                        Const::Int(len) => Some(*len),
+                        _ => None,
+                    }),
+                Instr::StoreImm {
+                    imm,
+                    base: stored,
+                    offset: 0,
+                    ..
+                } if stored == base => Some(i64::from(*imm)),
+                _ => None,
+            }) else {
                 return false;
             };
             // out of bounds stays an Index, trapping at runtime
-            if !(0..*len).contains(idx) {
+            if !(0..len).contains(idx) {
                 return false;
             }
             let Type::Ptr(element) = dst.ty else {
@@ -564,6 +571,16 @@ mod tests {
     /// `%v0 = Alloc; %v1 = len; Store %v0+0, %v1; %v2 = idx; %v3 = Index %v0, %v2`, the Index
     /// after const_fold. Without `len` nothing is stored, the length is unknown.
     fn folded_index(len: Option<i64>, idx: i64, element: Type<'static>) -> Instr<'static> {
+        folded_index_with(len, idx, element, false)
+    }
+
+    /// [`folded_index`], with `store_imm` the length is a `StoreImm` instead of a stored value
+    fn folded_index_with(
+        len: Option<i64>,
+        idx: i64,
+        element: Type<'static>,
+        store_imm: bool,
+    ) -> Instr<'static> {
         let element: &'static Type<'static> = Box::leak(Box::new(element));
         let mut fun = ir::Func::new("f", Id(0), vec![], Some(Type::Ptr(element)));
         let params = fun.intern_params(vec![]);
@@ -575,7 +592,14 @@ mod tests {
             layout: std::alloc::Layout::from_size_align(64, 8).unwrap(),
             span: 0,
         }];
-        if let Some(len) = len {
+        if let Some(len) = len.filter(|_| store_imm) {
+            instructions.push(Instr::StoreImm {
+                imm: len as i32,
+                base: Id(0),
+                offset: 0,
+                span: 0,
+            });
+        } else if let Some(len) = len {
             instructions.push(Instr::LoadConst {
                 dst: int(1),
                 value: Const::Int(len),
@@ -644,6 +668,22 @@ mod tests {
                 offset: 24,
                 ..
             }
+        ));
+    }
+
+    #[test]
+    fn folds_an_index_below_a_store_imm_length() {
+        assert!(matches!(
+            folded_index_with(Some(3), 2, Type::Int, true),
+            Instr::AddrOf {
+                base: Id(0),
+                offset: 24,
+                ..
+            }
+        ));
+        assert!(matches!(
+            folded_index_with(Some(3), 3, Type::Int, true),
+            Instr::Index { .. }
         ));
     }
 

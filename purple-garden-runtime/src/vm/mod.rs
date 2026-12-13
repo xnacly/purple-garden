@@ -789,6 +789,41 @@ mod ops {
     }
 
     #[test]
+    fn store_i_writes_sign_extended_imm() {
+        let vm = run(vec![
+            Op::Alloc {
+                dst: 0,
+                kind: AllocType::Record,
+                size: 16,
+                align: 8,
+            },
+            Op::StoreI {
+                base: 0,
+                imm: 1,
+                offset: 0,
+            },
+            Op::StoreI {
+                base: 0,
+                imm: -16,
+                offset: 8,
+            },
+            Op::Load {
+                dst: 1,
+                base: 0,
+                offset: 0,
+            },
+            Op::Load {
+                dst: 2,
+                base: 0,
+                offset: 8,
+            },
+        ]);
+
+        assert_eq!(vm.r[1].as_int(), 1);
+        assert_eq!(vm.r[2].as_int(), -16);
+    }
+
+    #[test]
     fn addrof_points_at_payload_offset() {
         let vm = run(vec![
             Op::Alloc {

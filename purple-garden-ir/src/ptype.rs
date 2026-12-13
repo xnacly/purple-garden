@@ -21,8 +21,8 @@ impl From<&Type<'_>> for Class {
 }
 
 // TODO: replace with mem::{size_of,align_of}
-const WORD_SIZE: usize = 8;
-const WORD_ALIGN: usize = 8;
+pub const WORD_ALIGN: usize = 8;
+pub const WORD_SIZE: usize = 8;
 
 /// Compile time type system, compound types point into an [`Arena`] or are `'static`
 #[derive(Debug, PartialEq, Eq, Clone, Copy, Hash)]

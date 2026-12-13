@@ -17,7 +17,8 @@ use crate::{
     lex::{self, Token, Type},
 };
 use purple_garden_ir::{
-    BinOp, Block, Const, EMPTY_PARAMS, Func, Id, Instr, ParamsId, Terminator, TypeId, ptype,
+    BinOp, Block, Const, EMPTY_PARAMS, Func, Id, Instr, ParamsId, Terminator, TypeId,
+    ptype::{self, WORD_ALIGN, WORD_SIZE},
 };
 use purple_garden_runtime::Pkg;
 use purple_garden_shared::hash::FxBuildHasher;
@@ -923,8 +924,54 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 None
             }
             Node::Extern { .. } => None,
-            Node::Ok { .. } | Node::Err { .. } => todo!(),
-            Node::Try { .. } => todo!(),
+            Node::Ok { id, src, value } => {
+                let Some(ty) = self.types.get(*id).cloned() else {
+                    unreachable!();
+                };
+
+                let Ok(layout) = Layout::from_size_align(2 * WORD_SIZE, WORD_ALIGN) else {
+                    unreachable!();
+                };
+                let id = self.ctx.func.new_id();
+                self.emit(Instr::Alloc {
+                    dst: TypeId { id, ty },
+                    layout,
+                    span: src.start,
+                });
+
+                // tag: 1 is Ok, see ptype::Type::Result layout and memory repr
+                self.emit(Instr::StoreImm {
+                    imm: 1,
+                    base: id,
+                    offset: 0,
+                    span: src.start,
+                });
+
+                // the payload is the value's word, records are kept as a pointer
+                if let Some(value) = value {
+                    let payload = self.lower_node(ast, *value)?;
+                    let is_void = matches!(
+                        self.types.get(ast.value_id(*value)),
+                        Some(ptype::Type::Void)
+                    );
+
+                    // a Void payload is never read, its word stays unwritten
+                    if !is_void {
+                        let Some(payload) = payload else {
+                            unreachable!("a non Void Ok payload must produce a value");
+                        };
+                        self.emit(Instr::Store {
+                            src: payload,
+                            base: id,
+                            offset: WORD_SIZE as u32,
+                            span: src.start,
+                        });
+                    }
+                }
+                Some(id)
+            }
+            Node::Err { .. } => todo!("Err(<value>)"),
+            Node::Try { .. } => todo!("try <rhs>"),
             Node::Cast { id, lhs, src, .. } => {
                 let src_ty = self
                     .types
@@ -1074,20 +1121,8 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     span: src.start,
                 });
 
-                // PERF: replace this with StoreImm
-                let len_id = self.ctx.func.new_id();
-                self.emit(Instr::LoadConst {
-                    dst: TypeId {
-                        id: len_id,
-                        ty: ptype::Type::Int,
-                    },
-                    value: i64::try_from(members.len())
-                        .expect("Too large of an array, sorry mate")
-                        .into(),
-                    span: src.start,
-                });
-                self.emit(Instr::Store {
-                    src: len_id,
+                self.emit(Instr::StoreImm {
+                    imm: i32::try_from(members.len()).expect("Too large of an array, sorry mate"),
                     base: array_id,
                     offset: 0,
                     span: src.start,

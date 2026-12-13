@@ -7,6 +7,8 @@ use purple_garden_ir::{self as ir, Id};
 /// ```text
 /// Store %v0+0, %v1
 /// %v4:Int = Load %v0+0      // removed, its uses read %v1
+/// Store %v0+8, #1
+/// %v5:Int = Load %v0+8      // becomes %v5:Int = 1
 /// ```
 ///
 /// Values are immutable, only the initialisation of a fresh allocation stores, so nothing writes
@@ -27,21 +29,44 @@ pub fn load_store_fold<F: Allocator, S: Allocator>(
             match instr {
                 ir::Instr::Store {
                     src, base, offset, ..
-                } => stored.push((*base, *offset, *src)),
+                } => stored.push((*base, *offset, Stored::Value(*src))),
+                ir::Instr::StoreImm {
+                    imm, base, offset, ..
+                } => stored.push((*base, *offset, Stored::Imm(*imm))),
                 ir::Instr::Load {
-                    dst, base, offset, ..
-                } => {
-                    let Some(src) = stored_at(&stored, *base, *offset) else {
-                        continue;
-                    };
-                    purple_garden_shared::trace!(
-                        "[opt::ir::load_store_fold] %v{} is the stored %v{}",
-                        dst.id.0,
-                        src.0
-                    );
-                    scratch.alias(dst.id, src);
-                    *instr = ir::Instr::Noop;
-                }
+                    dst,
+                    base,
+                    offset,
+                    span,
+                } => match stored_at(&stored, *base, *offset) {
+                    Some(Stored::Value(src)) => {
+                        purple_garden_shared::trace!(
+                            "[opt::ir::load_store_fold] %v{} is the stored %v{}",
+                            dst.id.0,
+                            src.0
+                        );
+                        scratch.alias(dst.id, src);
+                        *instr = ir::Instr::Noop;
+                    }
+                    Some(Stored::Imm(imm)) => {
+                        let value = match dst.ty {
+                            ir::ptype::Type::Int => ir::constant::Const::Int(i64::from(imm)),
+                            ir::ptype::Type::Bool if imm == 0 => ir::constant::Const::False,
+                            ir::ptype::Type::Bool if imm == 1 => ir::constant::Const::True,
+                            _ => continue,
+                        };
+                        purple_garden_shared::trace!(
+                            "[opt::ir::load_store_fold] %v{} is the stored #{imm}",
+                            dst.id.0
+                        );
+                        *instr = ir::Instr::LoadConst {
+                            dst: dst.clone(),
+                            value,
+                            span: *span,
+                        };
+                    }
+                    None => {}
+                },
                 _ => {}
             }
         }
@@ -52,7 +77,13 @@ pub fn load_store_fold<F: Allocator, S: Allocator>(
     }
 }
 
-fn stored_at(stored: &[(Id, u32, Id)], base: Id, offset: u32) -> Option<Id> {
+#[derive(Clone, Copy)]
+enum Stored {
+    Value(Id),
+    Imm(i32),
+}
+
+fn stored_at(stored: &[(Id, u32, Stored)], base: Id, offset: u32) -> Option<Stored> {
     stored
         .iter()
         .find(|&&(b, o, _)| b == base && o == offset)
@@ -119,6 +150,55 @@ mod tests {
                 value: Some(Id(1)),
                 ..
             })
+        ));
+    }
+
+    #[test]
+    fn turns_a_load_of_a_stored_imm_into_its_constant() {
+        let int = |id| TypeId {
+            id: Id(id),
+            ty: Type::Int,
+        };
+        let mut fun = Func::new("f", Id(0), vec![], Some(Type::Int));
+        let params = fun.intern_params([]);
+        fun.blocks.push(Block {
+            tombstone: false,
+            id: Id(0),
+            params,
+            instructions: vec![
+                Instr::Alloc {
+                    dst: TypeId {
+                        id: Id(0),
+                        ty: Type::Array(&Type::Int),
+                    },
+                    layout: Layout::from_size_align(16, 8).unwrap(),
+                    span: 0,
+                },
+                Instr::StoreImm {
+                    imm: 3,
+                    base: Id(0),
+                    offset: 0,
+                    span: 0,
+                },
+                Instr::Load {
+                    dst: int(1),
+                    base: Id(0),
+                    offset: 0,
+                    span: 0,
+                },
+            ],
+            term: Some(Terminator::Return {
+                value: Some(Id(1)),
+                span: 0,
+            }),
+        });
+        load_store_fold(&mut fun, &mut Scratch::default());
+        assert!(matches!(
+            fun.blocks[0].instructions[2],
+            Instr::LoadConst {
+                value: purple_garden_ir::constant::Const::Int(3),
+                ..
+            }
         ));
     }
 

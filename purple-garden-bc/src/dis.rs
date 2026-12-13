@@ -353,6 +353,9 @@ impl<'dis, S: std::alloc::Allocator + Clone, A: std::alloc::Allocator + Clone>
                 Op::Store { base, offset, src } => {
                     format!("store r{base}, #{offset}, r{src}")
                 }
+                Op::StoreI { base, imm, offset } => {
+                    format!("store_imm r{base}, #{offset}, #{imm}")
+                }
                 Op::Load { dst, base, offset } => {
                     format!("load r{dst}, r{base}, #{offset}")
                 }

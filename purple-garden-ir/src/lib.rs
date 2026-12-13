@@ -254,6 +254,14 @@ pub enum Instr<'i> {
         offset: u32,
         span: u32,
     },
+    /// `Store` of the constant word `imm`, sign extended to 64 bit: needs no value holding it,
+    /// for tags, lengths and other constants of an initialisation
+    StoreImm {
+        imm: i32,
+        base: Id,
+        offset: u32,
+        span: u32,
+    },
     Load {
         dst: TypeId<'i>,
         base: Id,
@@ -327,6 +335,7 @@ impl Instr<'_> {
                 f(src);
                 f(base);
             }
+            Instr::StoreImm { base, .. } => f(base),
             Instr::LoadConst { dst, .. }
             | Instr::Alloc { dst, .. }
             | Instr::Call { dst, .. }
@@ -341,6 +350,7 @@ impl Instr<'_> {
     pub fn span(&self) -> u32 {
         match self {
             Instr::Store { span, .. }
+            | Instr::StoreImm { span, .. }
             | Instr::Load { span, .. }
             | Instr::AddrOf { span, .. }
             | Instr::Index { span, .. }
@@ -656,7 +666,7 @@ impl Func<'_> {
             | Instr::Sys { dst, .. }
             | Instr::Cast { dst, .. }
             | Instr::Lookup { dst, .. } => Some(dst),
-            Instr::Store { .. } | Instr::Noop => None,
+            Instr::Store { .. } | Instr::StoreImm { .. } | Instr::Noop => None,
         }
     }
 }
@@ -699,7 +709,9 @@ impl<A: Allocator> Func<'_, A> {
                 f(*src);
                 f(*base);
             }
-            Instr::Load { base, .. } | Instr::AddrOf { base, .. } => f(*base),
+            Instr::StoreImm { base, .. } | Instr::Load { base, .. } | Instr::AddrOf { base, .. } => {
+                f(*base);
+            }
             Instr::Index { base, idx, .. } => {
                 f(*base);
                 f(*idx);
@@ -809,7 +821,9 @@ impl<A: Allocator> Func<'_, A> {
                         replace(src);
                         replace(base);
                     }
-                    Instr::Load { base, .. } | Instr::AddrOf { base, .. } => replace(base),
+                    Instr::StoreImm { base, .. }
+                    | Instr::Load { base, .. }
+                    | Instr::AddrOf { base, .. } => replace(base),
                     Instr::Index { base, idx, .. } => {
                         replace(base);
                         replace(idx);
@@ -1036,6 +1050,12 @@ mod tests {
                 offset: 0,
                 span: 0,
             },
+            Instr::StoreImm {
+                imm: 1,
+                base: Id(25),
+                offset: 0,
+                span: 0,
+            },
             Instr::Un {
                 op: UnOp::Assert(Check::Assertion),
                 dst: id(14),
@@ -1132,6 +1152,12 @@ mod tests {
             },
             Instr::Store {
                 src: v(),
+                base: v(),
+                offset: 0,
+                span: 0,
+            },
+            Instr::StoreImm {
+                imm: 1,
                 base: v(),
                 offset: 0,
                 span: 0,
