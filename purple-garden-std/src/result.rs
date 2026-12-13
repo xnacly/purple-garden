@@ -16,7 +16,12 @@ pub mod result {
     /// result.or_else(str.get("garden" 9) 0)
     /// ```
     #[pg_fn(with_slots)]
-    pub fn or_else(opt: Result<Slot<"T">, Slot<"E">>, default: Slot<"T">) -> Slot<"T"> {
-        opt.unwrap_or(default)
+    pub fn or_else(r: Result<Slot<"T">, Slot<"E">>, default: Slot<"T">) -> Slot<"T"> {
+        r.unwrap_or(default)
+    }
+
+    #[pg_fn(with_slots)]
+    pub fn unwrap(r: Result<Slot<"T">, Slot<"E">>) -> Slot<"T"> {
+        r.unwrap()
     }
 }
