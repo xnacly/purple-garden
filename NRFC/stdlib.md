@@ -38,7 +38,7 @@
   - [ ] flat
   - [ ] get(idx) -> Result<T>
 - [ ] result(T)
-  - [x] or_else(Result<T E>, T) -> T
+  - [x] unwrap_or(Result<T E>, T) -> T
 - [ ] cmp
   - [ ] min(T,T) -> T
   - [ ] max(T,T) -> T

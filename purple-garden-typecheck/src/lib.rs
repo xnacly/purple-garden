@@ -1149,7 +1149,8 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
                     return TcType::Poison;
                 };
                 match self.ret {
-                    Some(Type::Result(_, ret_err)) if ret_err == err => {}
+                    // the Err box keeps its payload, a Void error never reads it
+                    Some(Type::Result(_, ret_err)) if ret_err == err || *ret_err == Type::Void => {}
                     Some(ret @ Type::Result(..)) => {
                         self.report(Self::try_err_mismatch(src, err, &ret))
                     }
@@ -1886,7 +1887,7 @@ mod tests {
 
     #[test]
     fn generic_result_parameters_bind_a_void_error() {
-        let (ast, out) = check(b"import \"result\"\nresult.or_else(Ok(1) 0)");
+        let (ast, out) = check(b"import \"result\"\nresult.unwrap_or(Ok(1) 0)");
         assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
         assert_eq!(root_type(&ast, &out, 1), Some(Type::Int));
     }
@@ -1907,6 +1908,13 @@ mod tests {
             messages(&out),
             vec!["`try` returns an error of type Void, but the function returns Result<Int Str>"]
         );
+    }
+
+    #[test]
+    fn try_drops_the_error_for_a_void_error_function() {
+        let (_, out) =
+            check(b"fn g() Result<Int Str> { Err(\"no\") }\nfn f() Result<Int> { Ok(try g()) }");
+        assert!(messages(&out).is_empty(), "{:?}", messages(&out));
     }
 
     #[test]

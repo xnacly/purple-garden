@@ -72,7 +72,7 @@ fn synth_idents() -> Vec<u8> {
 fn synth_generic_calls() -> Vec<u8> {
     let mut src = String::from("import \"result\"\n");
     for i in 0..SYNTH_LINES {
-        src.push_str(&format!("let v{i} = result.or_else(Ok({i}) 0)\n"));
+        src.push_str(&format!("let v{i} = result.unwrap_or(Ok({i}) 0)\n"));
     }
     src.into_bytes()
 }

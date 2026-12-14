@@ -302,7 +302,8 @@ define_keywords! {
             kind: "keyword",
             doc: concat!(
                 "Unwraps the value of an Ok, or returns the Err from the enclosing function, \
-                 which has to return a Result with the same error type.\n\n",
+                 which has to return a Result with the same error type. A function returning \
+                 `Result<T>` accepts any error type, `try` drops the error and returns `Err()`.\n\n",
                 "## Examples:\n\n",
                 "```garden\n",
                 "import \"str\"\n",
@@ -310,6 +311,18 @@ define_keywords! {
                 "fn first_byte(s:Str) Result<Int> {\n",
                 "    let b = try str.get(s 0)\n",
                 "    Ok(b + 1)\n",
+                "}\n",
+                "\n",
+                "fn parse(s:Str) Result<Int Str> {\n",
+                "    match {\n",
+                "        s == \"\" { Err(\"empty\") }\n",
+                "        { Ok(1) }\n",
+                "    }\n",
+                "}\n",
+                "\n",
+                "# the Str error of parse is dropped\n",
+                "fn parse_twice(s:Str) Result<Int> {\n",
+                "    Ok(try parse(s) + try parse(s))\n",
                 "}\n",
                 "```"
             )

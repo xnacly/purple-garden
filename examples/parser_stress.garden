@@ -54,7 +54,7 @@ fn use_0(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_0(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + result.or_else(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.unwrap_or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 # group 1: arithmetic towers
@@ -105,7 +105,7 @@ fn use_1(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_1(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + result.or_else(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.unwrap_or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 # group 2: arithmetic towers
@@ -156,7 +156,7 @@ fn use_2(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_2(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + result.or_else(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.unwrap_or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 # group 3: arithmetic towers
@@ -207,7 +207,7 @@ fn use_3(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_3(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + result.or_else(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.unwrap_or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 # group 4: arithmetic towers
@@ -258,7 +258,7 @@ fn use_4(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_4(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + result.or_else(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.unwrap_or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 # group 5: arithmetic towers
@@ -309,7 +309,7 @@ fn use_5(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_5(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + result.or_else(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.unwrap_or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 # group 6: arithmetic towers
@@ -360,7 +360,7 @@ fn use_6(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_6(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + result.or_else(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.unwrap_or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 # group 7: arithmetic towers
@@ -411,7 +411,7 @@ fn use_7(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_7(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + result.or_else(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.unwrap_or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 # group 8: arithmetic towers
@@ -462,7 +462,7 @@ fn use_8(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_8(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + result.or_else(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.unwrap_or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 # group 9: arithmetic towers
@@ -513,7 +513,7 @@ fn use_9(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_9(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + result.or_else(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.unwrap_or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 # group 10: arithmetic towers
@@ -564,7 +564,7 @@ fn use_10(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_10(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + result.or_else(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.unwrap_or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 # group 11: arithmetic towers
@@ -615,7 +615,7 @@ fn use_11(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_11(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + result.or_else(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.unwrap_or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 # group 12: arithmetic towers
@@ -666,7 +666,7 @@ fn use_12(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_12(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + result.or_else(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.unwrap_or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 # group 13: arithmetic towers
@@ -717,7 +717,7 @@ fn use_13(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_13(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + result.or_else(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.unwrap_or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 # group 14: arithmetic towers
@@ -768,7 +768,7 @@ fn use_14(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_14(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + result.or_else(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.unwrap_or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 # group 15: arithmetic towers
@@ -819,7 +819,7 @@ fn use_15(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_15(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + result.or_else(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.unwrap_or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 # group 16: arithmetic towers
@@ -870,7 +870,7 @@ fn use_16(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_16(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + result.or_else(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.unwrap_or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 # group 17: arithmetic towers
@@ -921,7 +921,7 @@ fn use_17(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_17(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + result.or_else(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.unwrap_or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 # group 18: arithmetic towers
@@ -972,7 +972,7 @@ fn use_18(a:Int) Int {
     let ps = [r.pos {x: 1 y: 2} {x: a y: a + 1}]
     let s = sum_18(ps 0 3 0)
     let label = str.concat(r.tags.[0] str.from(r.id))
-    s + str.len(label) + result.or_else(r.score 0) + (r.pos.x as Double * 0.5) as Int
+    s + str.len(label) + result.unwrap_or(r.score 0) + (r.pos.x as Double * 0.5) as Int
 }
 
 testing.assert(poly_0(1 2 3) == -389)
