@@ -241,8 +241,7 @@ module.exports = grammar({
     result_type: $ => seq(
       'Result',
       '<',
-      $.type,
-      optional($.type),
+      optional(seq($.type, optional($.type))),
       '>',
     ),
 
