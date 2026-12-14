@@ -5,6 +5,7 @@ use purple_garden_allocators::bump::BumpAlloc;
 use purple_garden_frontend::{
     ast::{Ast, Node, NodeId},
     diagnostic::Span,
+    lex,
 };
 use purple_garden_ir::ptype::Type;
 use purple_garden_typecheck::TypecheckOutput;
@@ -165,6 +166,9 @@ fn collect_node(
                 analysis.add_record_completion(name.text(ast.src), &ty);
             }
             collect_nodes(ast, typecheck, body, analysis);
+        }
+        Node::Let { name, rhs, .. } if name.t == lex::Type::Underscore => {
+            collect_node(ast, typecheck, *rhs, analysis);
         }
         Node::Let {
             docs, name, rhs, ..

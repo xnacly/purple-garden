@@ -458,6 +458,7 @@ mod tests {
     let
     fn
     match
+    _
     Ok
     Err
     try
@@ -478,6 +479,7 @@ mod tests {
                 Type::Let,
                 Type::Fn,
                 Type::Match,
+                Type::Underscore,
                 Type::Ok,
                 Type::Err,
                 Type::Try,

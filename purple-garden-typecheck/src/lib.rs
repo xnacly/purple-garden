@@ -849,6 +849,10 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
                 self.set_known(*id, t)
             }
             Node::Let { id, name, rhs, .. } => {
+                if name.t == lex::Type::Underscore {
+                    self.node(*rhs);
+                    return self.alias(*id, self.void);
+                }
                 let lex::Token {
                     t: lex::Type::Ident,
                     ..
@@ -1419,7 +1423,7 @@ mod tests {
 
     #[test]
     fn match_non_bool_condition_reports_error() {
-        let ast = parse(b"match { 1 { 2 } { 3 } }");
+        let ast = parse(b"match { 1 { 2 } _ { 3 } }");
         let out = checker(&ast).check();
         assert_eq!(out.diagnostics.len(), 1);
         assert_eq!(
@@ -1430,7 +1434,7 @@ mod tests {
 
     #[test]
     fn match_branches_type_mismatch_reports_error() {
-        let ast = parse(br#"match { 1 == 1 { "yes" } { 0 } }"#);
+        let ast = parse(br#"match { 1 == 1 { "yes" } _ { 0 } }"#);
         let out = checker(&ast).check();
         assert_eq!(out.diagnostics.len(), 1);
         assert_eq!(
@@ -1581,14 +1585,14 @@ mod tests {
 
     #[test]
     fn match_takes_the_default_branch_type() {
-        let (ast, out) = check(b"match { 1 == 1 { 2 } { 3 } }");
+        let (ast, out) = check(b"match { 1 == 1 { 2 } _ { 3 } }");
         assert!(out.diagnostics.is_empty());
         assert_eq!(root_type(&ast, &out, 0), Some(Type::Int));
     }
 
     #[test]
     fn default_only_match_takes_the_default_branch_type() {
-        let (ast, out) = check(b"let x = match { { 3 } }\nx + 1");
+        let (ast, out) = check(b"let x = match { _ { 3 } }\nx + 1");
         assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
         assert_eq!(root_type(&ast, &out, 0), Some(Type::Void));
         assert_eq!(root_type(&ast, &out, 1), Some(Type::Int));
@@ -1645,7 +1649,7 @@ mod tests {
 
     #[test]
     fn let_as_match_case_body_is_void() {
-        let (_, out) = check(b"match { true { let w = 1 } { 2 } }");
+        let (_, out) = check(b"match { true { let w = 1 } _ { 2 } }");
         assert_eq!(
             messages(&out),
             vec!["Match cases must resolve to the same type, but got Int and Void"]
@@ -1841,15 +1845,16 @@ mod tests {
     #[test]
     fn ok_and_err_take_the_other_side_from_the_return_type() {
         let (_, out) = check(
-            b"fn f(x: Str) Result<Str Str> { match { x == \"\" { Err(\"empty\") } { Ok(x) } } }\nfn g() Result<Int> { Err() }",
+            b"fn f(x: Str) Result<Str Str> { match { x == \"\" { Err(\"empty\") } _ { Ok(x) } } }\nfn g() Result<Int> { Err() }",
         );
         assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
     }
 
     #[test]
     fn err_payload_must_match_a_void_error() {
-        let (_, out) =
-            check(b"fn f(x: Str) Result<Str> { match { x == \"\" { Err(\"empty\") } { Ok(x) } } }");
+        let (_, out) = check(
+            b"fn f(x: Str) Result<Str> { match { x == \"\" { Err(\"empty\") } _ { Ok(x) } } }",
+        );
         assert_eq!(
             messages(&out),
             vec!["`Err` of Result<Str> expected Void, got Str instead"]
@@ -1914,6 +1919,12 @@ mod tests {
     fn try_drops_the_error_for_a_void_error_function() {
         let (_, out) =
             check(b"fn g() Result<Int Str> { Err(\"no\") }\nfn f() Result<Int> { Ok(try g()) }");
+        assert!(messages(&out).is_empty(), "{:?}", messages(&out));
+    }
+
+    #[test]
+    fn underscore_drops_void() {
+        let (_, out) = check(b"fn f() {}\nlet _ = f()\n1");
         assert!(messages(&out).is_empty(), "{:?}", messages(&out));
     }
 

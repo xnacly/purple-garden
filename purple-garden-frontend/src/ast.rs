@@ -271,7 +271,7 @@ pub enum Node<'src, 'ast> {
     /// match {
     ///    <condition> <body>
     ///    <condition> <body>
-    ///    <default>
+    ///    _ <body>
     /// }
     Match {
         id: usize,

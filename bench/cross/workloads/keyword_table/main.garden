@@ -508,7 +508,7 @@ fn classify(w:Str) Int {
         w == "kw_497" { 497 }
         w == "kw_498" { 498 }
         w == "kw_499" { 499 }
-        { -1 }
+        _ { -1 }
     }
 }
 
@@ -516,7 +516,7 @@ fn classify(w:Str) Int {
 fn sweep(i:Int acc:Int) Int {
     match {
         i == 0 { acc }
-        { sweep(i - 1 acc + classify(str.concat("kw_" str.from(i % 600)))) }
+        _ { sweep(i - 1 acc + classify(str.concat("kw_" str.from(i % 600)))) }
     }
 }
 

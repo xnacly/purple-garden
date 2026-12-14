@@ -5,6 +5,7 @@
   "let"
   "fn"
   "match"
+  "_"
   "try"
   "Ok"
   "Err"

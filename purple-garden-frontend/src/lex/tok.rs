@@ -221,7 +221,7 @@ define_keywords! {
                 "fn factorial(n:Int acc:Int) Int {\n",
                 "    match {\n",
                 "        n == 0 { acc }\n",
-                "        { factorial(n-1 n*acc) }\n",
+                "        _ { factorial(n-1 n*acc) }\n",
                 "    }\n",
                 "}\n",
                 "```"
@@ -237,14 +237,33 @@ define_keywords! {
                 "let ready = true\n",
                 "match {\n",
                 "    ready { 1 }\n",
-                "    { 0 }\n",
+                "    _ { 0 }\n",
                 "}\n",
                 "\n",
                 "let n = -7\n",
                 "let sign = match {\n",
                 "    n > 0 { 1 }\n",
                 "    n < 0 { -1 }\n",
-                "    { 0 }\n",
+                "    _ { 0 }\n",
+                "}\n",
+                "```"
+            )
+        },
+        Underscore => {
+            name: "_",
+            kind: "keyword",
+            doc: concat!(
+                "Ignores a value: `let _ = <expr>` evaluates and drops it, which also silences \
+                 the unused Result error, and `_ { ... }` is the default branch of a match.\n\n",
+                "## Examples:\n\n",
+                "```garden\n",
+                "import \"str\"\n",
+                "\n",
+                "let _ = str.get(\"garden\" 0)\n",
+                "\n",
+                "match {\n",
+                "    1 > 2 { 1 }\n",
+                "    _ { 0 }\n",
                 "}\n",
                 "```"
             )
@@ -274,7 +293,7 @@ define_keywords! {
                 "fn parse_digit(c:Int) Result<Int Str> {\n",
                 "    match {\n",
                 "        c < 48 | c > 57 { Err(\"not a digit\") }\n",
-                "        { Ok(c - 48) }\n",
+                "        _ { Ok(c - 48) }\n",
                 "    }\n",
                 "}\n",
                 "```"
@@ -291,7 +310,7 @@ define_keywords! {
                 "fn non_empty(s:Str) Result<Str> {\n",
                 "    match {\n",
                 "        s == \"\" { Err() }\n",
-                "        { Ok(s) }\n",
+                "        _ { Ok(s) }\n",
                 "    }\n",
                 "}\n",
                 "```"
@@ -316,7 +335,7 @@ define_keywords! {
                 "fn parse(s:Str) Result<Int Str> {\n",
                 "    match {\n",
                 "        s == \"\" { Err(\"empty\") }\n",
-                "        { Ok(1) }\n",
+                "        _ { Ok(1) }\n",
                 "    }\n",
                 "}\n",
                 "\n",
@@ -339,7 +358,7 @@ define_keywords! {
                 "let len = 12\n",
                 "let non_empty = match {\n",
                 "    len > 0 { true }\n",
-                "    { false }\n",
+                "    _ { false }\n",
                 "}\n",
                 "```"
             )
@@ -357,7 +376,7 @@ define_keywords! {
                 "let limit = 10\n",
                 "let exhausted = match {\n",
                 "    i < limit { false }\n",
-                "    { true }\n",
+                "    _ { true }\n",
                 "}\n",
                 "```"
             )
@@ -390,7 +409,7 @@ define_keywords! {
                 "let n = 11\n",
                 "let next = match {\n",
                 "    n % 2 == 0 { n / 2 }\n",
-                "    { n * 3 + 1 }\n",
+                "    _ { n * 3 + 1 }\n",
                 "}\n",
                 "```"
             )
@@ -421,7 +440,7 @@ define_keywords! {
                 "let in_range = match {\n",
                 "    i < 0 { false }\n",
                 "    i > 10 { false }\n",
-                "    { true }\n",
+                "    _ { true }\n",
                 "}\n",
                 "```"
             )

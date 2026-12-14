@@ -173,7 +173,7 @@ fn synth_nested_match() -> Vec<u8> {
     let mut src = String::from("fn f(n:Int) Int {\n");
     for i in 0..SYNTH_DEPTH_SCOPE {
         src.push_str(&format!(
-            "let v{i} = n + {i}\nmatch {{ n == {i} {{ v0 }} {{\n"
+            "let v{i} = n + {i}\nmatch {{ n == {i} {{ v0 }} _ {{\n"
         ));
     }
     src.push_str("v0 + n");
@@ -210,7 +210,7 @@ fn synth_many_fns() -> Vec<u8> {
     let mut src = String::new();
     for i in 0..SYNTH_FNS {
         src.push_str(&format!(
-            "fn f{i}(a:Int b:Int c:Double d:Str e:Bool) Int {{ match {{ e {{ a + b }} {{ a - b }} }} }}\n"
+            "fn f{i}(a:Int b:Int c:Double d:Str e:Bool) Int {{ match {{ e {{ a + b }} _ {{ a - b }} }} }}\n"
         ));
     }
     for i in 0..SYNTH_FNS {

@@ -12,13 +12,13 @@ import "testing"
 fn safe(placed:Int col:Int dist:Int) Bool {
     match {
         placed == 0 { true }
-        {
+        _ {
             let q = placed % 16 - 1
             match {
                 q == col { false }
                 q - col == dist { false }
                 col - q == dist { false }
-                { safe(placed / 16 col dist + 1) }
+                _ { safe(placed / 16 col dist + 1) }
             }
         }
     }
@@ -32,7 +32,7 @@ fn solve(n:Int row:Int col:Int placed:Int) Int {
         safe(placed col 1) {
             solve(n row + 1 0 placed * 16 + col + 1) + solve(n row col + 1 placed)
         }
-        { solve(n row col + 1 placed) }
+        _ { solve(n row col + 1 placed) }
     }
 }
 

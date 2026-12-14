@@ -1992,7 +1992,7 @@ mod tests_x86 {
         }
     }
 
-    /// `fn f(n:Int a:Double b:Double) Double { match { n == 0 { a - b } { f(n - 1 b a) } } }`:
+    /// `fn f(n:Int a:Double b:Double) Double { match { n == 0 { a - b } _ { f(n - 1 b a) } } }`:
     /// the tail call swaps a and b, a cycle only the xmm scratch breaks, and the join's params
     /// are doubles only through the values its edge passes.
     #[test]

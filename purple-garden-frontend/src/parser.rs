@@ -167,6 +167,9 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
     /// program = prefix*
     pub fn parse(mut self) -> Result<Ast<'src, 'ast>, Diagnostic> {
         self.parse_roots()?;
+        if !self.diagnostics.is_empty() {
+            return Err(self.diagnostics.swap_remove(0));
+        }
         Ok(self.finish())
     }
 
@@ -313,16 +316,24 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
         Ok(self.push_node(Node::Import { src, id, pkgs }))
     }
 
-    /// let = "let" ident "=" prefix
+    /// let = "let" (ident | "_") "=" prefix
     fn parse_let(&mut self) -> Result<NodeId, Diagnostic> {
         let docs = self.take_docs();
         self.expect(Type::Let)?;
-        let name = self.expect_ident()?;
+        let name = if self.cur().t == Type::Underscore {
+            let name = *self.cur();
+            self.advance()?;
+            name
+        } else {
+            self.expect_ident()?
+        };
         self.expect(Type::Equal)?;
         let rhs = self.parse_prefix()?;
         let id = self.next_id();
         self.next_id();
-        self.bind(&name, Node::bound_id(id));
+        if name.t == Type::Ident {
+            self.bind(&name, Node::bound_id(id));
+        }
 
         Ok(self.push_node(Node::Let {
             id,
@@ -442,7 +453,7 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
         }))
     }
 
-    /// match = "match" "{" (expr "{" prefix* "}")* "{" prefix* "}" "}"
+    /// match = "match" "{" (expr "{" prefix* "}")* "_" "{" prefix* "}" "}"
     fn parse_match(&mut self) -> Result<NodeId, Diagnostic> {
         self.advance()?;
         let mut cases = self.list();
@@ -451,9 +462,15 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
 
         self.expect(Type::CurlyLeft)?;
         while !self.at_end() && self.cur().t != Type::CurlyRight {
-            // default case
             if self.cur().t == Type::CurlyLeft {
+                self.diagnostics.push(Diagnostic::at_token(
+                    "The default branch of a match is written `_ { ... }`",
+                    self.cur(),
+                ));
+                default = Some((*self.cur(), self.parse_body()?));
+            } else if self.cur().t == Type::Underscore {
                 let default_token = *self.cur();
+                self.advance()?;
                 default = Some((default_token, self.parse_body()?));
             } else {
                 let condition_token = *self.cur();
@@ -1210,11 +1227,47 @@ mod tests {
 
     #[test]
     fn ok_and_err_wrap_an_optional_value() {
-        let ast = roots(b"Ok(1)\nErr()\nErr(\"s\" )\nOk(match { { 1 } })");
+        let ast = roots(b"Ok(1)\nErr()\nErr(\"s\" )\nOk(match { _ { 1 } })");
         assert_eq!(
             ast.to_string(),
             "(Ok\n  1\n)\n(Err)\n(Err\n  \"s\"\n)\n(Ok\n  (match\n    (default\n      1\n    )\n  )\n)\n"
         );
+    }
+
+    fn parse_err(source: &[u8]) -> String {
+        let arena = Box::leak(Box::new(BumpAlloc::new()));
+        Parser::new(Lexer::new(source), arena, &Global)
+            .parse()
+            .unwrap_err()
+            .message
+    }
+
+    #[test]
+    fn underscore_is_the_default_branch() {
+        let ast = roots(b"match { true { 1 } _ { 2 } }");
+        let Node::Match { cases, default, .. } = ast.node(ast.roots[0]) else {
+            panic!("expected a match");
+        };
+        assert_eq!(cases.len(), 1);
+        assert_eq!(default.0.t, crate::lex::Type::Underscore);
+    }
+
+    #[test]
+    fn bare_default_branch_reports_error() {
+        assert_eq!(
+            parse_err(b"match { true { 1 } { 2 } }"),
+            "The default branch of a match is written `_ { ... }`"
+        );
+    }
+
+    #[test]
+    fn underscore_binds_nothing() {
+        let ast = roots(b"let _ = 1");
+        assert!(matches!(
+            ast.node(ast.roots[0]),
+            Node::Let { name, .. } if name.t == crate::lex::Type::Underscore
+        ));
+        assert!(parse_err(b"let _ = 1\n_").starts_with("Expected expression"));
     }
 
     #[test]

@@ -48,7 +48,7 @@ module.exports = grammar({
     let_statement: $ => seq(
       optional($.doc_comments),
       'let',
-      $.identifier,
+      choice($.identifier, '_'),
       '=',
       $.expression,
     ),
@@ -104,7 +104,7 @@ module.exports = grammar({
 
     match_arm: $ => choice(
       seq($.expression, $.block),
-      $.block,
+      seq('_', $.block),
     ),
 
     expression: $ => choice(

@@ -10,7 +10,7 @@ import "str"
 fn pick(n:Int a:Int) Int {
     match {
         n == 0 { a }
-        { 999 }
+        _ { 999 }
     }
 }
 testing.assert(pick(0 11) == 11)
@@ -26,7 +26,7 @@ fn fib(n:Int) Int {
     match {
         n == 0 { 0 }
         n == 1 { 1 }
-        { fib(n - 1) + fib(n - 2) }
+        _ { fib(n - 1) + fib(n - 2) }
     }
 }
 testing.assert(fib(10) == 55)
@@ -48,7 +48,7 @@ fn apply(op:Int lhs:Int rhs:Int) Int {
     match {
         op == 43 { lhs + rhs }
         op == 45 { lhs - rhs }
-        { 0 }
+        _ { 0 }
     }
 }
 fn shuffle_scratch_keeps_positioned_arg(op:Int lhs:Int rhs:Int) Int {
@@ -76,14 +76,14 @@ testing.assert(tail_to_wider_args(10) == 65)
 fn first_branch(n:Int) Int {
     match {
         n == 0 { 1 }
-        { 2 }
+        _ { 2 }
     }
 }
 #! Second branch function for checking block_map collisions across functions.
 fn second_branch(n:Int) Int {
     match {
         n == 0 { 10 }
-        { 20 }
+        _ { 20 }
     }
 }
 testing.assert(first_branch(0) == 1)
@@ -111,7 +111,7 @@ testing.assert(- - 2.5 > 0.0)
 fn scope_pick(x:Int y:Int) Int {
     match {
         x == 0 { y }
-        { x + y }
+        _ { x + y }
     }
 }
 testing.assert(scope_pick(0 42) == 42)
@@ -124,7 +124,7 @@ fn scope_sign(x:Int) Int {
             let pos = x + x
             pos
         }
-        {
+        _ {
             let neg = 0 - x
             neg
         }
@@ -138,7 +138,7 @@ fn scope_base(x:Int) Int {
     let base = 100
     match {
         x == 0 { base }
-        { base + x }
+        _ { base + x }
     }
 }
 testing.assert(scope_base(0) == 100)
@@ -151,7 +151,7 @@ fn scope_shadow(x:Int) Int {
             let x = 0 - x
             x
         }
-        { x }
+        _ { x }
     }
 }
 testing.assert(scope_shadow(7) == -7)
@@ -191,7 +191,7 @@ testing.assert(nested_args_call(5 3 1) == 45303)
 fn is_alpha(s:Str) Int {
     match {
         s == "alpha" { 1 }
-        { 0 }
+        _ { 0 }
     }
 }
 testing.assert(is_alpha(str.concat("al" "pha")) == 1)
@@ -211,10 +211,10 @@ fn nested_in_arm(a:Int) Int {
             let q = a - 1
             match {
                 q == 0 { 10 }
-                { 20 }
+                _ { 20 }
             }
         }
-        { 1 }
+        _ { 1 }
     }
 }
 testing.assert(nested_in_arm(0) == 1)
@@ -223,10 +223,10 @@ testing.assert(nested_in_arm(2) == 20)
 fn nested_in_default(a:Int) Int {
     match {
         a == 0 { 1 }
-        {
+        _ {
             match {
                 a == 1 { 10 }
-                { 20 }
+                _ { 20 }
             }
         }
     }
@@ -312,7 +312,7 @@ fn spill_join(x:Int) Int {
     let v32 = x * 33
     let m = match {
         x == 1 { v1 + v32 }
-        { v2 - v31 }
+        _ { v2 - v31 }
     }
     m + v1 + v2 + v3 + v4 + v5 + v6 + v7 + v8 + v9 + v10 + v11 + v12 + v13 + v14 + v15 + v16 + v17 + v18 + v19 + v20 + v21 + v22 + v23 + v24 + v25 + v26 + v27 + v28 + v29 + v30 + v31 + v32
 }
@@ -360,7 +360,7 @@ fn spill_switch(x:Int) Int {
         x == 2 { v2 - v33 + x }
         x == 3 { v3 * 2 - v32 }
         x == 4 { v4 + v31 }
-        { v5 - v30 - x }
+        _ { v5 - v30 - x }
     }
     m + v1 + v2 + v3 + v4 + v5 + v6 + v7 + v8 + v9 + v10 + v11 + v12 + v13 + v14 + v15 + v16 + v17 + v18 + v19 + v20 + v21 + v22 + v23 + v24 + v25 + v26 + v27 + v28 + v29 + v30 + v31 + v32 + v33 + v34
 }
@@ -377,19 +377,19 @@ testing.assert(spill_switch(9) == 5427)
 fn jump_minus_one(j:Int) Int {
     match {
         j == 3 { -1 }
-        { j }
+        _ { j }
     }
 }
 
 fn forward_walk(j:Int ans:Int) Int {
     match {
         j == 5 { ans }
-        {
+        _ {
             let next = jump_minus_one(j)
             let found = match {
                 next < 0 { ans }
                 j == 4 { ans + 100 }
-                { ans + next }
+                _ { ans + next }
             }
             forward_walk(j + 1 found)
         }
@@ -421,7 +421,7 @@ let toplevel_n = 7
 let toplevel_and = true & false
 let toplevel_match = match {
     toplevel_n == 7 { 1 }
-    { 2 }
+    _ { 2 }
 }
 testing.assert(toplevel_n == 7)
 testing.assert(toplevel_and == false)

@@ -669,6 +669,10 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     _ => unreachable!(),
                 }
             }
+            Node::Let { name, rhs, .. } if name.t == Type::Underscore => {
+                self.lower_node(ast, *rhs)?;
+                None
+            }
             Node::Let { id, name, rhs, .. } => {
                 let Type::Ident = name.t else { unreachable!() };
                 if let Some(value) = self.lower_node(ast, *rhs)? {

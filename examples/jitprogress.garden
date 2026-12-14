@@ -28,7 +28,7 @@ fn reg_divs(a:Int b:Int) Int {
 fn absish(n:Int) Int {
     match {
         n == 0 { 1 }
-        { 2 }
+        _ { 2 }
     }
 }
 
@@ -36,7 +36,7 @@ fn absish(n:Int) Int {
 fn factorial(n:Int a:Int) Int {
     match {
         n == 0 { a }
-        { factorial(n - 1 n * a) }
+        _ { factorial(n - 1 n * a) }
     }
 }
 
@@ -63,7 +63,7 @@ fn evens(n:Int acc:Int) Int {
     match {
         n == 0 { acc }
         is_even(n - 1) { evens(n - 1 acc + 1) }
-        { evens(n - 1 acc) }
+        _ { evens(n - 1 acc) }
     }
 }
 
@@ -73,7 +73,7 @@ testing.assert(evens(10 0) == 5)
 fn fib(n:Int) Int {
     match {
         n < 2 { n }
-        { fib(n - 1) + fib(n - 2) }
+        _ { fib(n - 1) + fib(n - 2) }
     }
 }
 
@@ -95,7 +95,7 @@ fn clamp01(x:Double) Double {
     match {
         x < 0.0 { 0.0 }
         x > 1.0 { 1.0 }
-        { x }
+        _ { x }
     }
 }
 
@@ -119,7 +119,7 @@ fn color(name:Str) Int {
         name == "green" { 2 }
         name == "blue" { 3 }
         name == "black" { 4 }
-        { 0 }
+        _ { 0 }
     }
 }
 
@@ -130,7 +130,7 @@ fn score(n:Int) Int {
         n == 2 { n * 20 }
         n == 3 { n * 30 }
         n == 4 { n + 1 }
-        { 0 }
+        _ { 0 }
     }
 }
 

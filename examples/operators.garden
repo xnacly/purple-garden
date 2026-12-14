@@ -17,7 +17,7 @@ fn div(a:Double b:Double) Double { a / b }
 fn flag(set:Bool value:Int) Int {
     match {
         set { value }
-        { 0 }
+        _ { 0 }
     }
 }
 

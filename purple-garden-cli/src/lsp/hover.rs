@@ -75,6 +75,7 @@ fn language_doc_query(token: &Token<'_>) -> Option<(LanguageDocKind, &'static st
         Type::Let => (LanguageDocKind::Keyword, "let"),
         Type::Fn => (LanguageDocKind::Keyword, "fn"),
         Type::Match => (LanguageDocKind::Keyword, "match"),
+        Type::Underscore => (LanguageDocKind::Keyword, "_"),
         Type::Ok => (LanguageDocKind::Keyword, "Ok"),
         Type::Err => (LanguageDocKind::Keyword, "Err"),
         Type::Try => (LanguageDocKind::Keyword, "try"),

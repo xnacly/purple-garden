@@ -6,7 +6,7 @@ import "testing"
 fn gcd(a:Int b:Int) Int {
     match {
         b == 0 { a }
-        { gcd(b a % b) }
+        _ { gcd(b a % b) }
     }
 }
 
@@ -14,7 +14,7 @@ fn gcd(a:Int b:Int) Int {
 fn col_sum(i:Int j:Int n:Int acc:Int) Int {
     match {
         j > n { acc }
-        { col_sum(i j + 1 n acc + gcd(i j)) }
+        _ { col_sum(i j + 1 n acc + gcd(i j)) }
     }
 }
 
@@ -22,7 +22,7 @@ fn col_sum(i:Int j:Int n:Int acc:Int) Int {
 fn grid_sum(i:Int n:Int acc:Int) Int {
     match {
         i > n { acc }
-        { grid_sum(i + 1 n acc + col_sum(i 1 n 0)) }
+        _ { grid_sum(i + 1 n acc + col_sum(i 1 n 0)) }
     }
 }
 

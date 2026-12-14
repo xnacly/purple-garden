@@ -18,7 +18,7 @@ fn advance(x1:Double y1:Double z1:Double vx1:Double vy1:Double vz1:Double
            n:Int) Double {
     match {
         n == 0 { x2 + y2 + z2 + vx2 + vy2 + vz2 }
-        {
+        _ {
             let dx = x1 - x2
             let dy = y1 - y2
             let dz = z1 - z2

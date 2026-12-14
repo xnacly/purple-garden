@@ -7,7 +7,6 @@ embedded and extended from Rust.
 
 ```garden
 import ("io" "str")
-
 io.println(str.concat("Hello" " World"))
 ```
 

@@ -12,7 +12,7 @@ fn collatz_steps(n:Int acc:Int) Int {
     match {
         n == 1 { acc }
         is_even(n) { collatz_steps(n / 2  acc + 1) }
-        { collatz_steps(3 * n + 1  acc + 1) }
+        _ { collatz_steps(3 * n + 1  acc + 1) }
     }
 }
 
@@ -20,7 +20,7 @@ fn collatz_steps(n:Int acc:Int) Int {
 fn sum_steps(i:Int n:Int acc:Int) Int {
     match {
         i > n { acc }
-        { sum_steps(i + 1  n  acc + collatz_steps(i 0)) }
+        _ { sum_steps(i + 1  n  acc + collatz_steps(i 0)) }
     }
 }
 

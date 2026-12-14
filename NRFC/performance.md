@@ -13,7 +13,7 @@ fn mandel_iter(zr:Double zi:Double cr:Double ci:Double i:Int max:Int) Int {
     match {
         i == max { max }
         zr*zr + zi*zi > 4.0 { i }
-        { mandel_iter(zr*zr - zi*zi + cr  2.0*zr*zi + ci  cr  ci  i+1  max) }
+        _ { mandel_iter(zr*zr - zi*zi + cr  2.0*zr*zi + ci  cr  ci  i+1  max) }
     }
 }
 ```
@@ -30,7 +30,7 @@ fn mandel_iter(zr:Double zi:Double cr:Double ci:Double i:Int max:Int) Int {
     match {
         i == max { max }
          zr2 + zi2 > 4.0 { i }
-        { mandel_iter(zr2 - zi2 + cr  2.0*zr*zi + ci  cr  ci  i+1  max) }
+        _ { mandel_iter(zr2 - zi2 + cr  2.0*zr*zi + ci  cr  ci  i+1  max) }
     }
 }
 ```
