@@ -191,8 +191,13 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
 
     #[must_use]
     pub fn check(mut self) -> TypecheckOutput<'t, &'t B> {
-        for &node in self.ast.roots {
-            self.node(node);
+        // the last root is the program's result
+        if let Some((&last, init)) = self.ast.roots.split_last() {
+            for &node in init {
+                let ty = self.node(node);
+                self.must_use(node, ty);
+            }
+            self.node(last);
         }
 
         TypecheckOutput {
@@ -422,9 +427,27 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
             return TcType::Known(self.void);
         };
         for &node in init {
-            self.node(node);
+            let ty = self.node(node);
+            self.must_use(node, ty);
         }
         self.node_expecting(last, expected)
+    }
+
+    /// A Result whose value is dropped is an error, `let _ = ` drops it on purpose
+    fn must_use(&mut self, node: NodeId, ty: TcType) {
+        if matches!(self.ast.node(node), Node::Fn { .. } | Node::Extern { .. }) {
+            return;
+        }
+        let Some(ty) = ty.known() else { return };
+        let ty = *self.ty(ty);
+        if !matches!(ty, Type::Result(..)) {
+            return;
+        }
+        let span = self
+            .ast
+            .span(node)
+            .expect("a node typed as a Result has a span");
+        self.report(Self::unused_result(&ty, span));
     }
 
     /// Types `args` against the parameter types of a call target that has exactly one signature
@@ -1822,24 +1845,16 @@ mod tests {
 
     #[test]
     fn ok_and_err_without_an_expected_result_default_the_other_side_to_void() {
-        let (ast, out) = check(b"Ok(10)\nErr(10)\nOk()\nErr()");
-        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
-        assert_eq!(
-            root_type(&ast, &out, 0),
-            Some(result(Type::Int, Type::Void))
-        );
-        assert_eq!(
-            root_type(&ast, &out, 1),
-            Some(result(Type::Void, Type::Int))
-        );
-        assert_eq!(
-            root_type(&ast, &out, 2),
-            Some(result(Type::Void, Type::Void))
-        );
-        assert_eq!(
-            root_type(&ast, &out, 3),
-            Some(result(Type::Void, Type::Void))
-        );
+        for (src, want) in [
+            (&b"Ok(10)"[..], result(Type::Int, Type::Void)),
+            (b"Err(10)", result(Type::Void, Type::Int)),
+            (b"Ok()", result(Type::Void, Type::Void)),
+            (b"Err()", result(Type::Void, Type::Void)),
+        ] {
+            let (ast, out) = check(src);
+            assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+            assert_eq!(root_type(&ast, &out, 0), Some(want));
+        }
     }
 
     #[test]
@@ -1919,6 +1934,29 @@ mod tests {
     fn try_drops_the_error_for_a_void_error_function() {
         let (_, out) =
             check(b"fn g() Result<Int Str> { Err(\"no\") }\nfn f() Result<Int> { Ok(try g()) }");
+        assert!(messages(&out).is_empty(), "{:?}", messages(&out));
+    }
+
+    #[test]
+    fn unused_results_report_error() {
+        let (_, out) = check(
+            b"import \"str\"\nfn f() Int { str.get(\"s\" 0)\n1 }\nOk(1)\nmatch { true { Ok(1) } _ { Ok(2) } }\n2",
+        );
+        assert_eq!(
+            messages(&out),
+            vec![
+                "Unused Result<Int>",
+                "Unused Result<Int>",
+                "Unused Result<Int>"
+            ]
+        );
+    }
+
+    #[test]
+    fn results_used_as_values_or_dropped_with_underscore_are_fine() {
+        let (_, out) = check(
+            b"import \"str\"\nfn f(s:Str) Result<Int> { let _ = str.get(s 0)\nlet _ = try str.get(s 1)\nstr.get(s 2) }\nf(\"s\")",
+        );
         assert!(messages(&out).is_empty(), "{:?}", messages(&out));
     }
 

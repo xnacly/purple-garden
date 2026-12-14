@@ -161,6 +161,15 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
         }
     }
 
+    pub(crate) fn unused_result(ty: &Type<'t>, span: Span) -> Diagnostic {
+        Diagnostic::new(format!("Unused {ty}"), span)
+            .with_primary_message("this Result is never used")
+            .with_help(
+                Help::new("drop it explicitly")
+                    .with_replacement(Span::new(span.start, 0), "let _ = "),
+            )
+    }
+
     pub(crate) fn try_err_mismatch(src: &lex::Token, err: &Type<'t>, ret: &Type<'t>) -> Diagnostic {
         Diagnostic::at_token(
             format!("`try` returns an error of type {err}, but the function returns {ret}"),
