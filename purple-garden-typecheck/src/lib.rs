@@ -728,7 +728,9 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
         }
 
         match node {
-            Node::Array { id, members, src } => {
+            Node::Array {
+                id, members, src, ..
+            } => {
                 let Some(first_member) = members.first() else {
                     self.report(
                         Diagnostic::at_token(
@@ -1042,6 +1044,7 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
                 src,
                 target,
                 index,
+                ..
             } => {
                 let target = self.node(*target).known();
                 let index = self.node(*index).known();
@@ -1066,12 +1069,16 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
                 }
                 self.set_known(*id, *element)
             }
-            Node::Call { id, target, args } => match self.ast.node(*target) {
+            Node::Call {
+                id, target, args, ..
+            } => match self.ast.node(*target) {
                 Node::Field { target, name, .. } => self.resolve_pkg_call(*id, *target, name, args),
                 Node::Ident { name, .. } => self.resolve_call(*id, name, args),
                 _ => unreachable!(),
             },
-            Node::Match { id, cases, default } => {
+            Node::Match {
+                id, cases, default, ..
+            } => {
                 // all branches MUST resolve to the same type :)
                 let mut branch_types = Vec::with_capacity_in(cases.len(), self.scratch);
                 branch_types.resize(cases.len(), None::<(&Token, usize)>);
@@ -1160,7 +1167,7 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
                 self.register_extern(node_id);
                 self.alias(*id, self.void)
             }
-            Node::Ok { id, src, value } | Node::Err { id, src, value } => {
+            Node::Ok { id, src, value, .. } | Node::Err { id, src, value, .. } => {
                 self.variant(*id, src, *value, expected)
             }
             Node::Try { id, src, rhs } => {
@@ -1360,7 +1367,7 @@ mod tests {
             out.diagnostics[0].message,
             "Array members must all have the same type, expected Int but got Str"
         );
-        assert_eq!(out.diagnostics[0].primary.span, Span::new(4, 3));
+        assert_eq!(out.diagnostics[0].primary.span, Span::new(3, 5));
         assert_eq!(
             out.diagnostics[0].primary.message.as_deref(),
             Some("this member is of type Str")
@@ -1797,7 +1804,7 @@ mod tests {
             messages(&out),
             vec!["`f` expected a:Int, got a:Str instead"]
         );
-        assert_eq!(out.diagnostics[0].primary.span, Span::new(25, 1));
+        assert_eq!(out.diagnostics[0].primary.span, Span::new(24, 3));
         assert_eq!(
             out.diagnostics[0].primary.message.as_deref(),
             Some("this argument is of type Str")

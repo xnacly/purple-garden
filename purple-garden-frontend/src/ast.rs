@@ -42,7 +42,9 @@ impl<'src, 'ast> Ast<'src, 'ast> {
     #[must_use]
     pub fn span(&self, id: NodeId) -> Option<Span> {
         match self.node(id) {
-            Node::Atom { raw, .. } | Node::Ident { name: raw, .. } => Some(Span::from_token(raw)),
+            // a string's span includes its quotes, unlike its token's
+            Node::Atom { raw, .. } => Some(Span::new(raw.start as usize, raw.len as usize)),
+            Node::Ident { name: raw, .. } => Some(Span::from_token(raw)),
             Node::Bin { op, lhs, rhs, .. } => Some(Self::cover_spans(&[
                 self.span(*lhs)?,
                 Span::from_token(op),
@@ -51,10 +53,12 @@ impl<'src, 'ast> Ast<'src, 'ast> {
             Node::Unary { op, rhs, .. } | Node::Try { src: op, rhs, .. } => {
                 Some(Self::cover_spans(&[Span::from_token(op), self.span(*rhs)?]))
             }
-            Node::Ok { src, value, .. } | Node::Err { src, value, .. } => Some(match value {
-                Some(value) => Self::cover_spans(&[Span::from_token(src), self.span(*value)?]),
-                None => Span::from_token(src),
-            }),
+            Node::Ok { src, close, .. } | Node::Err { src, close, .. } => {
+                Some(Self::cover_spans(&[
+                    Span::from_token(src),
+                    Self::close_span(*close),
+                ]))
+            }
             Node::Let { name, rhs, .. } => Some(Self::cover_spans(&[
                 Span::from_token(name),
                 self.span(*rhs)?,
@@ -64,8 +68,14 @@ impl<'src, 'ast> Ast<'src, 'ast> {
             } else {
                 Span::from_token(name)
             }),
-            Node::Match { cases, default, .. } => {
-                let mut spans = Vec::new();
+            Node::Match {
+                start,
+                cases,
+                default,
+                close,
+                ..
+            } => {
+                let mut spans = vec![Span::new(*start as usize, 1), Self::close_span(*close)];
                 for ((token, condition), body) in *cases {
                     spans.push(Span::from_token(token));
                     spans.push(self.span(*condition)?);
@@ -79,20 +89,17 @@ impl<'src, 'ast> Ast<'src, 'ast> {
                 }
                 Some(Self::cover_spans(&spans))
             }
-            Node::Call { target, args, .. } => {
-                let mut spans = vec![self.span(*target)?];
-                for &arg in *args {
-                    spans.push(self.span(arg)?);
-                }
-                Some(Self::cover_spans(&spans))
-            }
+            Node::Call { target, close, .. } => Some(Self::cover_spans(&[
+                self.span(*target)?,
+                Self::close_span(*close),
+            ])),
             Node::Field { target, name, .. } => Some(Self::cover_spans(&[
                 self.span(*target)?,
                 Span::from_token(name),
             ])),
-            Node::Index { target, index, .. } => Some(Self::cover_spans(&[
+            Node::Index { target, close, .. } => Some(Self::cover_spans(&[
                 self.span(*target)?,
-                self.span(*index)?,
+                Self::close_span(*close),
             ])),
             Node::Cast { src, lhs, rhs, .. } => Some(Self::cover_spans(&[
                 self.span(*lhs)?,
@@ -116,20 +123,11 @@ impl<'src, 'ast> Ast<'src, 'ast> {
                 }
                 Some(Self::cover_spans(&spans))
             }
-            Node::Record { src, fields, .. } => {
-                let mut spans = vec![Span::from_token(src)];
-                for (field, value) in *fields {
-                    spans.push(Span::from_token(field));
-                    spans.push(self.span(*value)?);
-                }
-                Some(Self::cover_spans(&spans))
-            }
-            Node::Array { src, members, .. } => {
-                let mut spans = vec![Span::from_token(src)];
-                for &member in *members {
-                    spans.push(self.span(member)?);
-                }
-                Some(Self::cover_spans(&spans))
+            Node::Record { src, close, .. } | Node::Array { src, close, .. } => {
+                Some(Self::cover_spans(&[
+                    Span::from_token(src),
+                    Self::close_span(*close),
+                ]))
             }
         }
     }
@@ -201,6 +199,10 @@ impl<'src, 'ast> Ast<'src, 'ast> {
             .map(|node| self.span(node))
             .collect::<Option<Vec<_>>>()?;
         (!spans.is_empty()).then(|| Self::cover_spans(&spans))
+    }
+
+    fn close_span(close: u32) -> Span {
+        Span::new(close as usize, 1)
     }
 
     fn cover_spans(spans: &[Span]) -> Span {
@@ -275,9 +277,13 @@ pub enum Node<'src, 'ast> {
     /// }
     Match {
         id: usize,
+        /// byte offset of the `match` keyword
+        start: u32,
         /// [((`condition_token`, condition), body)]
         cases: &'ast [((Token<'src>, NodeId), &'ast [NodeId])],
         default: (Token<'src>, &'ast [NodeId]),
+        /// byte offset of the closing delimiter
+        close: u32,
     },
 
     /// <target>(<args>)
@@ -285,6 +291,8 @@ pub enum Node<'src, 'ast> {
         id: usize,
         target: NodeId,
         args: &'ast [NodeId],
+        /// byte offset of the closing delimiter
+        close: u32,
     },
 
     /// <target>.<name>
@@ -300,6 +308,8 @@ pub enum Node<'src, 'ast> {
         src: Token<'src>,
         target: NodeId,
         index: NodeId,
+        /// byte offset of the closing delimiter
+        close: u32,
     },
 
     /// Ok(<value>), `value` is `None` for `Ok()`
@@ -307,6 +317,8 @@ pub enum Node<'src, 'ast> {
         id: usize,
         src: Token<'src>,
         value: Option<NodeId>,
+        /// byte offset of the closing delimiter
+        close: u32,
     },
 
     /// Err(<value>), `value` is `None` for `Err()`
@@ -314,6 +326,8 @@ pub enum Node<'src, 'ast> {
         id: usize,
         src: Token<'src>,
         value: Option<NodeId>,
+        /// byte offset of the closing delimiter
+        close: u32,
     },
 
     /// try <rhs>
@@ -353,6 +367,8 @@ pub enum Node<'src, 'ast> {
         id: usize,
         src: Token<'src>,
         fields: &'ast [(Token<'src>, NodeId)],
+        /// byte offset of the closing delimiter
+        close: u32,
     },
 
     /// [<member>]
@@ -360,6 +376,8 @@ pub enum Node<'src, 'ast> {
         id: usize,
         src: Token<'src>,
         members: &'ast [NodeId],
+        /// byte offset of the closing delimiter
+        close: u32,
     },
 }
 

@@ -455,6 +455,7 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
 
     /// match = "match" "{" (expr "{" prefix* "}")* "_" "{" prefix* "}" "}"
     fn parse_match(&mut self) -> Result<NodeId, Diagnostic> {
+        let start = self.cur().start;
         self.advance()?;
         let mut cases = self.list();
         let mut default = None;
@@ -479,6 +480,7 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
                 cases.push(((condition_token, condition), body));
             }
         }
+        let close = self.cur().start;
         self.expect(Type::CurlyRight)?;
         let cases = self.arena.alloc_slice(cases);
 
@@ -490,7 +492,13 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
         };
 
         let id = self.next_id();
-        Ok(self.push_node(Node::Match { id, cases, default }))
+        Ok(self.push_node(Node::Match {
+            id,
+            start,
+            cases,
+            default,
+            close,
+        }))
     }
 
     /// expr =
@@ -521,10 +529,16 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
                     fields.push((key, value))
                 }
 
+                let close = self.cur().start;
                 self.expect(Type::CurlyRight)?;
                 let fields = self.arena.alloc_slice(fields);
                 let id = self.next_id();
-                self.push_node(Node::Record { src, id, fields })
+                self.push_node(Node::Record {
+                    src,
+                    id,
+                    fields,
+                    close,
+                })
             }
             Type::BraketLeft => {
                 let src = self.cur;
@@ -537,11 +551,17 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
                     members.push(member);
                 }
 
+                let close = self.cur().start;
                 self.expect(Type::BraketRight)?;
                 let members = self.arena.alloc_slice(members);
 
                 let id = self.next_id();
-                self.push_node(Node::Array { id, src, members })
+                self.push_node(Node::Array {
+                    id,
+                    src,
+                    members,
+                    close,
+                })
             }
             Type::S | Type::I | Type::D | Type::True | Type::False => {
                 let raw = self.cur;
@@ -584,12 +604,23 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
                 } else {
                     Some(self.parse_prefix()?)
                 };
+                let close = self.cur().start;
                 self.expect(Type::BraceRight)?;
                 let id = self.next_id();
                 if src.t == Type::Ok {
-                    self.push_node(Node::Ok { id, src, value })
+                    self.push_node(Node::Ok {
+                        id,
+                        src,
+                        value,
+                        close,
+                    })
                 } else {
-                    self.push_node(Node::Err { id, src, value })
+                    self.push_node(Node::Err {
+                        id,
+                        src,
+                        value,
+                        close,
+                    })
                 }
             }
             Type::Try => {
@@ -620,6 +651,7 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
                         let src = *self.cur();
                         self.advance()?;
                         let index = self.parse_expr(0)?;
+                        let close = self.cur().start;
                         self.expect(Type::BraketRight)?;
                         let id = self.next_id();
                         lhs = self.push_node(Node::Index {
@@ -627,6 +659,7 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
                             src,
                             target: lhs,
                             index,
+                            close,
                         });
                         continue;
                     }
@@ -652,6 +685,7 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
                         args.push(self.parse_prefix()?);
                     }
 
+                    let close = self.cur().start;
                     self.expect(Type::BraceRight)?;
                     let args = self.arena.alloc_slice(args);
                     let id = self.next_id();
@@ -659,6 +693,7 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
                         id,
                         target: lhs,
                         args,
+                        close,
                     })
                 }
                 _ => break,
@@ -904,6 +939,7 @@ mod tests {
         assert_eq!(err.message, "Expected a foreign type name after `Foreign<`");
     }
 
+    #[test]
     #[test]
     fn result_takes_at_most_two_types() {
         let arena = BumpAlloc::new();
@@ -1231,6 +1267,24 @@ mod tests {
             .parse()
             .unwrap_err()
             .message
+    }
+
+    #[test]
+    fn delimited_spans_cover_their_closing_delimiter() {
+        for src in [
+            "f(\"1\")",
+            "Ok(\"a\")",
+            "Err()",
+            "[1 2]",
+            "{a: \"b\"}",
+            "xs.[0]",
+            "match { true { 1 } _ { 2 } }",
+            "\"s\"",
+        ] {
+            let ast = roots(src.as_bytes());
+            let span = ast.span(ast.roots[0]).expect("expression has a span");
+            assert_eq!(&src[span.start..span.start + span.len], src);
+        }
     }
 
     #[test]

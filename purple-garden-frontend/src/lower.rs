@@ -793,7 +793,9 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 self.functions.push(ctx.func);
                 None
             }
-            Node::Call { target, args, id } => {
+            Node::Call {
+                target, args, id, ..
+            } => {
                 let first = self.values.len();
                 for &arg in *args {
                     let Some(id) = self.lower_node(ast, arg)? else {
@@ -959,7 +961,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 None
             }
             Node::Extern { .. } => None,
-            Node::Ok { id, src, value } | Node::Err { id, src, value } => {
+            Node::Ok { id, src, value, .. } | Node::Err { id, src, value, .. } => {
                 let Some(ty) = self.types.get(*id).cloned() else {
                     unreachable!();
                 };
@@ -1131,7 +1133,9 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 self.enter_block(join, &values, Some(result));
                 Some(result)
             }
-            Node::Array { id, src, members } => {
+            Node::Array {
+                id, src, members, ..
+            } => {
                 let Some(ty) = self.types.get(*id).cloned() else {
                     unreachable!();
                 };
@@ -1175,7 +1179,9 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
 
                 Some(array_id)
             }
-            Node::Record { id, src, fields } => {
+            Node::Record {
+                id, src, fields, ..
+            } => {
                 let Some(record_ty) = self.types.get(*id).cloned() else {
                     unreachable!();
                 };
