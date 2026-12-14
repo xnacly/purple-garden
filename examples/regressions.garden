@@ -466,3 +466,15 @@ fn window_pressure(a:Int) Int {
     x1 + x2 + x3 + x4 + x5 + x6 + x7 + x8 + x9 + x10 + x11 + x12 + x13 + x14 + x15 + x16 + x17 + x18 + x19 + x20 + x21 + x22 + x23 + x24 + x25 + x26 + x27 + x28 + x29 + x30 + x31 + y
 }
 testing.assert(window_pressure(2) == 995)
+
+#! An operand lowered before a branching sibling was read in the join block without being a
+#! block param, liveness ended it at its definition and the branch reused its register.
+fn sum2(x:Int y:Int) Int { x + y }
+fn operand_across_match(a:Int) Int { sum2(a * 3 match { a > 0 { 1 } _ { 2 } }) }
+testing.assert(operand_across_match(2) == 7)
+testing.assert(operand_across_match(0 - 1) == 0 - 1)
+
+fn operand_across_or(a:Int b:Bool c:Bool) Bool { (a > 0) == (b | c) }
+testing.assert(operand_across_or(1 false true))
+testing.assert(operand_across_or(0 false false))
+testing.assert(operand_across_or(0 true false) == false)

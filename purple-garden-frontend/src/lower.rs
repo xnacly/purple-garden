@@ -257,6 +257,26 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
         }
     }
 
+    /// Keeps the operand `value` alive while its later siblings are lowered: held like a local, it
+    /// is passed through every edge a branch among them creates (match, try, `&`, `|`)
+    fn hold(&mut self, value: Id) -> usize {
+        let slot = self.values.len();
+        self.values.push(value);
+        self.ctx.locals.push(("", slot));
+        slot
+    }
+
+    /// The current id of the value held in `slot`, a block param once a sibling branched
+    fn held(&self, slot: usize) -> Id {
+        self.values[slot]
+    }
+
+    /// Drops the hold of `slot` and every hold after it
+    fn release(&mut self, slot: usize) {
+        self.values.truncate(slot);
+        self.ctx.locals.retain(|&(_, local)| local < slot);
+    }
+
     /// Switches to `block`, giving it `result` (if any) and a fresh param for each of the sorted
     /// `values`, then rebinds every binding of a value to its param. Fresh ids ascend, so the
     /// params stay in the order of `values`.
@@ -373,12 +393,14 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
             .intern_params(std::iter::once(result).chain(values.iter().copied()))
     }
 
+    /// Lower `node_id` into memory at `base + offset`, `base` is the slot of a held pointer, see
+    /// [`Lower::hold`]
     fn lower_node_into(
         &mut self,
         ast: &'lower Ast<'lower, 'lower>,
         node_id: NodeId,
         ty: &ptype::Type<'lower>,
-        base: Id,
+        base: usize,
         offset: u32,
         span: u32,
     ) -> Result<(), Diagnostic> {
@@ -405,7 +427,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
             unreachable!("node lowered into memory must produce a value");
         };
 
-        self.store_into(ty, src, base, offset, span);
+        self.store_into(ty, src, self.held(base), offset, span);
 
         Ok(())
     }
@@ -515,7 +537,10 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     unreachable!("the typechecker only lets arrays be indexed");
                 };
                 let base = self.lower_node(ast, *target)?.unwrap();
+                let slot = self.hold(base);
                 let idx = self.lower_node(ast, *index)?.unwrap();
+                let base = self.held(slot);
+                self.release(slot);
                 // the element is read through its address, like a record field
                 let ptr = self.value(ptype::Type::Ptr(element), |dst| Instr::Index {
                     dst,
@@ -539,9 +564,12 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 let Some(lhs) = self.lower_node(ast, *lhs)? else {
                     unreachable!()
                 };
+                let slot = self.hold(lhs);
                 let Some(rhs) = self.lower_node(ast, *rhs)? else {
                     unreachable!()
                 };
+                let lhs = self.held(slot);
+                self.release(slot);
 
                 let dst_id = self.ctx.func.new_id();
                 let dst = TypeId {
@@ -766,13 +794,16 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 None
             }
             Node::Call { target, args, id } => {
-                let mut a = Vec::new_in(self.scratch.clone());
+                let first = self.values.len();
                 for &arg in *args {
                     let Some(id) = self.lower_node(ast, arg)? else {
                         unreachable!();
                     };
-                    a.push(id);
+                    self.hold(id);
                 }
+                let mut a = Vec::new_in(self.scratch.clone());
+                a.extend_from_slice(&self.values[first..]);
+                self.release(first);
 
                 let dst_id = self.ctx.func.new_id();
                 let mut dst = TypeId {
@@ -952,6 +983,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 });
 
                 // the payload is the value's word, records are kept as a pointer
+                let slot = self.hold(id);
                 if let Some(value) = value {
                     let payload = self.lower_node(ast, *value)?;
                     let is_void = matches!(
@@ -966,12 +998,14 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                         };
                         self.emit(Instr::Store {
                             src: payload,
-                            base: id,
+                            base: self.held(slot),
                             offset: WORD_SIZE as u32,
                             span: src.start,
                         });
                     }
                 }
+                let id = self.held(slot);
+                self.release(slot);
                 Some(id)
             }
             Node::Try { .. } => todo!("try <rhs>"),
@@ -1131,10 +1165,13 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     span: src.start,
                 });
 
+                let base = self.hold(array_id);
                 for (i, member) in members.iter().enumerate() {
                     let offset = header_size + member_size * i;
-                    self.lower_node_into(ast, *member, &inner, array_id, offset as u32, src.start)?;
+                    self.lower_node_into(ast, *member, &inner, base, offset as u32, src.start)?;
                 }
+                let array_id = self.held(base);
+                self.release(base);
 
                 Some(array_id)
             }
@@ -1150,7 +1187,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     span: src.start,
                 });
 
-                let base = id;
+                let base = self.hold(id);
                 for (tok, value) in *fields {
                     let lex::Type::Ident = tok.t else {
                         unreachable!();
@@ -1163,8 +1200,10 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     let field_ty = self.types.get(ast.value_id(*value)).cloned().unwrap();
                     self.lower_node_into(ast, *value, &field_ty, base, offset, tok.start)?;
                 }
+                let id = self.held(base);
+                self.release(base);
 
-                Some(base)
+                Some(id)
             }
         })
     }
