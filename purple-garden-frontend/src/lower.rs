@@ -1010,7 +1010,68 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 self.release(slot);
                 Some(id)
             }
-            Node::Try { .. } => todo!("try <rhs>"),
+            Node::Try { id, src, rhs } => {
+                let Some(from) = self.lower_node(ast, *rhs)? else {
+                    unreachable!();
+                };
+
+                let tag = self.ctx.func.new_id();
+                // fetch tag
+                self.emit(Instr::Load {
+                    dst: TypeId {
+                        id: tag,
+                        ty: ptype::Type::Bool,
+                    },
+                    base: from,
+                    offset: 0,
+                    span: src.start,
+                });
+
+                let ok = self.new_block();
+                let err = self.new_block();
+                let values = self.bound_values();
+                let ok_args = self
+                    .ctx
+                    .func
+                    .intern_params(std::iter::once(from).chain(values.iter().copied()));
+                let err_args = self.ctx.func.intern_params([from]);
+
+                // check if tag is Ok, jmp to ok if so, to err, if not
+                self.block_mut(self.ctx.block).term = Some(Terminator::Branch {
+                    cond: tag,
+                    yes: (ok, ok_args),
+                    no: (err, err_args),
+                    span: src.start,
+                });
+
+                // Err returned as it was, payload is fine that way
+                let err_box = self.ctx.func.new_id();
+                self.enter_block(err, &[], Some(err_box));
+                self.block_mut(err).term = Some(Terminator::Return {
+                    value: Some(err_box),
+                    span: src.start,
+                });
+
+                let ok_box = self.ctx.func.new_id();
+                self.enter_block(ok, &values, Some(ok_box));
+                let Some(ty) = self.types.get(*id).cloned() else {
+                    unreachable!();
+                };
+                // we have nothing fetch and hand back, its Result<Void,E> :O
+                if matches!(ty, ptype::Type::Void) {
+                    return Ok(None);
+                }
+                let payload = self.ctx.func.new_id();
+                self.emit(Instr::Load {
+                    dst: TypeId { id: payload, ty },
+                    base: ok_box,
+                    // Result.0 = tag
+                    // Result.1 = payload:
+                    offset: WORD_SIZE as u32,
+                    span: src.start,
+                });
+                Some(payload)
+            }
             Node::Cast { id, lhs, src, .. } => {
                 let src_ty = self
                     .types
