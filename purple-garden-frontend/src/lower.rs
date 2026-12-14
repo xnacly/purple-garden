@@ -924,7 +924,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 None
             }
             Node::Extern { .. } => None,
-            Node::Ok { id, src, value } => {
+            Node::Ok { id, src, value } | Node::Err { id, src, value } => {
                 let Some(ty) = self.types.get(*id).cloned() else {
                     unreachable!();
                 };
@@ -939,9 +939,9 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     span: src.start,
                 });
 
-                // tag: 1 is Ok, see ptype::Type::Result layout and memory repr
                 self.emit(Instr::StoreImm {
-                    imm: 1,
+                    // tag: 1 is Ok, 0 is Err, see ptype::Type::Result type layout
+                    imm: matches!(node, Node::Ok { .. }) as i32,
                     base: id,
                     offset: 0,
                     span: src.start,
@@ -970,7 +970,6 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 }
                 Some(id)
             }
-            Node::Err { .. } => todo!("Err(<value>)"),
             Node::Try { .. } => todo!("try <rhs>"),
             Node::Cast { id, lhs, src, .. } => {
                 let src_ty = self
