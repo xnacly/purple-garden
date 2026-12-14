@@ -17,7 +17,7 @@ use crate::{
     lex::{self, Token, Type},
 };
 use purple_garden_ir::{
-    BinOp, Block, Const, EMPTY_PARAMS, Func, Id, Instr, ParamsId, Terminator, TypeId,
+    BinOp, Block, Check, Const, EMPTY_PARAMS, Func, Id, Instr, ParamsId, Terminator, TypeId, UnOp,
     ptype::{self, WORD_ALIGN, WORD_SIZE},
 };
 use purple_garden_runtime::Pkg;
@@ -275,6 +275,40 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
     fn release(&mut self, slot: usize) {
         self.values.truncate(slot);
         self.ctx.locals.retain(|&(_, local)| local < slot);
+    }
+
+    /// `dst = ` the payload of the Result `from`, traps with [`Check::IsOk`] on an Err. A Void
+    /// `dst` has no payload to load, the assert defines it.
+    fn unwrap(&mut self, from: Id, dst: TypeId<'lower>, span: u32) {
+        let tag = self.ctx.func.new_id();
+        self.emit(Instr::Load {
+            dst: TypeId {
+                id: tag,
+                ty: ptype::Type::Bool,
+            },
+            base: from,
+            offset: 0,
+            span,
+        });
+        let void = matches!(dst.ty, ptype::Type::Void);
+        let checked = if void { dst.id } else { self.ctx.func.new_id() };
+        self.emit(Instr::Un {
+            op: UnOp::Assert(Check::IsOk),
+            dst: TypeId {
+                id: checked,
+                ty: ptype::Type::Void,
+            },
+            src: tag,
+            span,
+        });
+        if !void {
+            self.emit(Instr::Load {
+                dst,
+                base: from,
+                offset: WORD_SIZE as u32,
+                span,
+            });
+        }
     }
 
     /// Switches to `block`, giving it `result` (if any) and a fresh param for each of the sorted
@@ -886,6 +920,9 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                                     span,
                                 });
                             }
+                            Some(purple_garden_ir::Intrinsic::Unwrap) => {
+                                self.unwrap(a[0], dst, span)
+                            }
                             None => {
                                 let args = self.ctx.func.intern_params(a);
                                 self.emit(Instr::Sys {
@@ -1014,6 +1051,17 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 let Some(from) = self.lower_node(ast, *rhs)? else {
                     unreachable!();
                 };
+
+                // there is no caller to hand the Err to at the top level
+                if self.ctx.func.id == Id(0) {
+                    let Some(ty) = self.types.get(*id).cloned() else {
+                        unreachable!();
+                    };
+                    let dst = self.ctx.func.new_id();
+                    let void = matches!(ty, ptype::Type::Void);
+                    self.unwrap(from, TypeId { id: dst, ty }, src.start);
+                    return Ok((!void).then_some(dst));
+                }
 
                 let tag = self.ctx.func.new_id();
                 // fetch tag

@@ -71,6 +71,9 @@ pub enum Intrinsic {
     Bin(BinOp),
     /// [`Instr::Un`] on the argument, lowered by the frontend
     Un(UnOp),
+    /// Payload of the Result argument, traps with [`Check::IsOk`] on an Err, lowered by the
+    /// frontend
+    Unwrap,
 }
 
 impl<'f> Fn<'f> {
@@ -183,6 +186,8 @@ pub enum UnOp {
 pub enum Check {
     Assertion,
     InBounds,
+    /// The Bool is the tag of a Result
+    IsOk,
 }
 
 impl Check {
@@ -190,7 +195,8 @@ impl Check {
     pub fn from_u32(check: u32) -> Self {
         match check {
             0 => Check::Assertion,
-            _ => Check::InBounds,
+            1 => Check::InBounds,
+            _ => Check::IsOk,
         }
     }
 }
@@ -709,7 +715,9 @@ impl<A: Allocator> Func<'_, A> {
                 f(*src);
                 f(*base);
             }
-            Instr::StoreImm { base, .. } | Instr::Load { base, .. } | Instr::AddrOf { base, .. } => {
+            Instr::StoreImm { base, .. }
+            | Instr::Load { base, .. }
+            | Instr::AddrOf { base, .. } => {
                 f(*base);
             }
             Instr::Index { base, idx, .. } => {

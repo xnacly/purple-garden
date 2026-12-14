@@ -1194,10 +1194,8 @@ impl<'a, 't, B: Arena, S: Allocator> Typechecker<'a, 't, B, S> {
                         ),
                         src,
                     )),
-                    None => self.report(Diagnostic::at_token(
-                        "`try` can only be used inside a function",
-                        src,
-                    )),
+                    // at the top level an Err terminates the program
+                    None => {}
                 }
                 self.set_known(*id, *ok)
             }
@@ -1976,12 +1974,11 @@ mod tests {
     #[test]
     fn try_outside_a_result_function_reports_error() {
         let (_, out) = check(
-            b"import \"str\"\ntry str.get(\"s\" 0)\nfn f() Int { try str.get(\"s\" 0) }\nfn g() Result<Int> { try 1 }",
+            b"import \"str\"\nlet _ = try str.get(\"s\" 0)\nfn f() Int { try str.get(\"s\" 0) }\nfn g() Result<Int> { try 1 }",
         );
         assert_eq!(
             messages(&out),
             vec![
-                "`try` can only be used inside a function",
                 "`try` can only return from a function returning a Result, not Int",
                 "`try` requires a Result, got Int",
             ]

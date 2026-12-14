@@ -20,7 +20,7 @@ pub mod result {
         r.unwrap_or(default)
     }
 
-    /// Returns the value `r` holds, panics if it is an Err.
+    /// Returns the value `r` holds, terminates the program if it is an Err.
     ///
     /// ## Examples
     ///
@@ -29,8 +29,9 @@ pub mod result {
     ///
     /// result.unwrap(str.get("garden" 0))
     /// ```
-    #[pg_fn(with_slots)]
+    #[pg_fn(with_slots, intrinsic = Unwrap)]
     pub fn unwrap(r: Result<Slot<"T">, Slot<"E">>) -> Slot<"T"> {
-        r.unwrap()
+        let _ = r;
+        unreachable!("lowered to a Check::IsOk assert and a payload load")
     }
 }

@@ -189,7 +189,7 @@ impl PgFunction {
 
         let arity = match attrs.intrinsic {
             Some(IntrinsicAttr::Bin(_)) => Some(2),
-            Some(IntrinsicAttr::Un(_)) => Some(1),
+            Some(IntrinsicAttr::Un(_) | IntrinsicAttr::Unwrap) => Some(1),
             None => None,
         };
         if let Some(arity) = arity
@@ -449,6 +449,7 @@ impl PgFunction {
             Some(IntrinsicAttr::Un(op)) => {
                 quote!(Some(#api::embed::Intrinsic::Un(#api::embed::UnOp::#op)))
             }
+            Some(IntrinsicAttr::Unwrap) => quote!(Some(#api::embed::Intrinsic::Unwrap)),
             None => quote!(None),
         };
         let ret_ty = &self.ret;
@@ -616,13 +617,15 @@ struct PgFnAttrs {
     /// `#[pg_fn(with_slots)]`: the signature uses `embed::Slot<"T">` generics, bound per call
     /// by the typechecker
     with_slots: bool,
-    /// `#[pg_fn(intrinsic = Bin(Op))]` or `Un(Op)`: lowered to that ir op instead of being called
+    /// `#[pg_fn(intrinsic = Bin(Op))]`, `Un(Op)` or `Unwrap`: lowered by the frontend instead of
+    /// being called
     intrinsic: Option<IntrinsicAttr>,
 }
 
 enum IntrinsicAttr {
     Bin(Ident),
     Un(Ident),
+    Unwrap,
 }
 
 impl PgFnAttrs {
@@ -699,13 +702,13 @@ fn parse_intrinsic_option(meta: Meta) -> syn::Result<IntrinsicAttr> {
     let Meta::NameValue(name_value) = meta else {
         return Err(syn::Error::new(
             meta.span(),
-            "`intrinsic` must be `intrinsic = Bin(BinOp)` or `intrinsic = Un(UnOp)`",
+            "`intrinsic` must be `intrinsic = Bin(BinOp)`, `intrinsic = Un(UnOp)` or `intrinsic = Unwrap`",
         ));
     };
     let invalid = || {
         syn::Error::new(
             name_value.value.span(),
-            "`intrinsic` must be `Bin(BinOp)` or `Un(UnOp)`",
+            "`intrinsic` must be `Bin(BinOp)`, `Un(UnOp)` or `Unwrap`",
         )
     };
     let ident = |expr: &syn::Expr| match expr {
@@ -714,6 +717,7 @@ fn parse_intrinsic_option(meta: Meta) -> syn::Result<IntrinsicAttr> {
     };
 
     match &name_value.value {
+        syn::Expr::Path(path) if path.path.is_ident("Unwrap") => Ok(IntrinsicAttr::Unwrap),
         syn::Expr::Call(call) if call.args.len() == 1 => {
             let op = ident(&call.args[0])?;
             match ident(&call.func)?.to_string().as_str() {
