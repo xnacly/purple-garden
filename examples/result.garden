@@ -1,0 +1,59 @@
+# Ok and Err box their payload behind a tag: atoms inline, strings, records and results as
+# their pointer, Void not at all. Results are read back through the result package.
+import ("result" "str" "testing")
+
+#! The digit c encodes, c itself if it is none.
+fn digit(c:Int) Result<Int Int> {
+    match {
+        c < 48 | c > 57 { Err(c) }
+        _ { Ok(c - 48) }
+    }
+}
+
+#! s unless it is empty.
+fn non_empty(s:Str) Result<Str> {
+    match {
+        s == "" { Err() }
+        _ { Ok(s) }
+    }
+}
+
+#! Half of an even n.
+fn half(n:Int) Result<Double Str> {
+    match {
+        n % 2 == 1 { Err("odd") }
+        _ { Ok(n as Double / 2.0) }
+    }
+}
+
+#! A point for non-negative coordinates, Err(true) if x negative.
+fn point(x:Int y:Int) Result<Record<x:Int y:Int> Bool> {
+    match {
+        x < 0 | y < 0 { Err(x < 0) }
+        _ { Ok({x: x y: y}) }
+    }
+}
+
+#! The digit of the first non-empty string's length.
+fn first(a:Str b:Str) Result<Result<Int Int>> {
+    match {
+        a != "" { Ok(digit(48 + str.len(a))) }
+        b != "" { Ok(digit(48 + str.len(b))) }
+        _ { Err() }
+    }
+}
+
+testing.assert(result.unwrap(digit(55)) == 7)
+testing.assert(result.unwrap_or(digit(97) 0 - 1) == 0 - 1)
+
+testing.assert(result.unwrap(non_empty("garden")) == "garden")
+testing.assert(result.unwrap_or(non_empty("") "none") == "none")
+
+testing.assert(result.unwrap(half(5 * 2)) > 4.9)
+testing.assert(result.unwrap_or(half(5) 0.5) < 0.6)
+
+testing.assert(result.unwrap(point(3 4)).y == 4)
+testing.assert(result.unwrap_or(point(0 - 1 4) {x: 0 y: 0}).x == 0)
+
+testing.assert(result.unwrap(result.unwrap(first("" "abc"))) == 3)
+# testing.assert(result.unwrap(result.unwrap_or(first("" "") Ok(48) as Result<Int Int>)) == 0)

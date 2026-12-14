@@ -1,5 +1,7 @@
 # Errors and handling them
 
+> WIP: this document is a work in progresssssss
+
 Errors happen and I am part of the group of people despising throwing and
 catching exceptions (looking at you Java, C++ and JavaScript):
 
@@ -121,11 +123,59 @@ fn read_5_bytes(path: Str) Result<Str> {
 }
 ```
 
+THere are three ways of defining Results:
+
+- `Result<T,E>` where `T`&`E` are any and all types
+- `Result<T>` where `E` is implictly Void
+- `Result<>` where both `T`&`E` are Void
+
 ## Producing successes and failures with Ok/Err
+
+Pretty straight forward, wrap sucess in Ok, wrap failure in Err, thats it.
+Ok(T) and Err(E) have to match the function signatures Result<T,E>. 
+
+```garden
+fn do_i_like_this_with_ctx(dish: Str) Result<Str Str> {
+    match {
+        "truffles" == dish { Err("oh god, the stank") }
+        "noodles" == dish { Ok("fucking love it") }
+        "pizza" == dish { Ok("fucking love it") }
+        _ { Err("nah") }
+    }
+}
+
+fn do_i_like_this(dish: Str) Result<Str> {
+    Ok("i like it all :O")
+}
+```
 
 ## Using successes and bubbling failures up with try
 
+```garden
+fn do_i_like_this_with_ctx(dish: Str) Result<Str Str> {
+    match {
+        "truffles" == dish { Err("oh god, the stank") }
+        "noodles" == dish { Ok("fucking love it") }
+        "pizza" == dish { Ok("fucking love it") }
+        _ { Err("nah") }
+    }
+}
+
+fn do_i_like_this(dish: Str) Result<Str> {
+    # using try and then wrapping it to drop the Error value, secret trick
+    Ok(try do_i_like_this_with_ctx(dish))
+}
+let _ = try do_i_like_this("truffle")
+```
+
+In `do_i_like_this` the `try` and wrap is a pattern to drop the `E`(`Str`)
+value from `do_i_like_this_with_ctx`, since `fn do_i_like_this(dish: Str)
+Result<Str>` defines `E` as `Void`.
+
 ## The garden/result package
+
+
 
 ## Why is there no Maybe/Option/<insert fp concept here>
 
+`Maybe<T>` would just a repeat of `Result<T>`, why add another primitive.

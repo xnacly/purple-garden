@@ -465,7 +465,7 @@ define_keywords! {
             name: "Result",
             doc: concat!(
                 "A type that represents either success (Ok(T)) or hold the cause of failure (Err(E)). \n\n",
-                "If E is omitted, it is considered to be Void",
+                "If E is omitted, it is considered to be Void\n",
                 "## Examples:\n\n",
                 "```garden\n",
                 "fn fallible() Result<Str Str> {}\n",
