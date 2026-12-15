@@ -1052,6 +1052,18 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     unreachable!();
                 };
 
+                // PERF: Result<T E>, where sizeof(Result<T>) is allocated even though maybe, only
+                // the error is bubbled up, for which we could reuse the original result allocation,
+                // for instance:
+                //
+                // ```garden
+                // # allocates first Result<() Str>
+                // let e = Err("ello mate")
+                // # allocates second Result<() Str>, even though first result is bubbled up
+                // # and second not used
+                // Ok(try e)
+                // ```
+
                 // there is no caller to hand the Err to at the top level
                 if self.ctx.func.id == Id(0) {
                     let Some(ty) = self.types.get(*id).cloned() else {

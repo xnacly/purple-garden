@@ -10,7 +10,6 @@ Purple Garden has five primitive types:
 
 It also has non-primitive type forms:
 
-- `Result<>`, short for `Result<Void Void>`
 - `Result<T>`, short for `Result<T Void>`
 - `Result<T E>`
 - `Array<T>`

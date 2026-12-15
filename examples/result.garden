@@ -43,6 +43,12 @@ fn first(a:Str b:Str) Result<Result<Int Int>> {
     }
 }
 
+#! The digit b encodes, if a encodes one.
+fn digits(a:Int b:Int) Result<Result<Int Int> Int> {
+    let _ = try digit(a)
+    Ok(digit(b))
+}
+
 testing.assert(result.unwrap(digit(55)) == 7)
 testing.assert(result.unwrap_or(digit(97) 0 - 1) == 0 - 1)
 
@@ -56,4 +62,21 @@ testing.assert(result.unwrap(point(3 4)).y == 4)
 testing.assert(result.unwrap_or(point(0 - 1 4) {x: 0 y: 0}).x == 0)
 
 testing.assert(result.unwrap(result.unwrap(first("" "abc"))) == 3)
-# testing.assert(result.unwrap(result.unwrap_or(first("" "") Ok(48) as Result<Int Int>)) == 0)
+
+testing.assert(result.is_ok(digit(55)))
+testing.assert(result.is_err(non_empty("")))
+testing.assert(result.is_ok(half(5)) == false)
+
+testing.assert(result.unwrap(result.ok(digit(55))) == 7)
+testing.assert(result.is_err(result.ok(half(5))))
+testing.assert(result.unwrap(result.err(half(5))) == "odd")
+testing.assert(result.is_err(result.err(digit(55))))
+
+testing.assert(result.unwrap(result.and(digit(55) digit(50))) == 2)
+testing.assert(result.unwrap_or(result.and(digit(97) digit(50)) 0) == 0)
+testing.assert(result.unwrap(result.or(digit(97) digit(50))) == 2)
+testing.assert(result.unwrap(result.or(point(0 - 1 0) point(1 2))).y == 2)
+
+testing.assert(result.unwrap(result.flatten(digits(48 55))) == 7)
+testing.assert(result.unwrap_or(result.flatten(digits(48 97)) 0) == 0)
+testing.assert(result.unwrap_or(result.flatten(digits(97 55)) 0) == 0)

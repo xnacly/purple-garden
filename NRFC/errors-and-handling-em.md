@@ -123,11 +123,10 @@ fn read_5_bytes(path: Str) Result<Str> {
 }
 ```
 
-THere are three ways of defining Results:
+THere are two ways of defining Results:
 
 - `Result<T,E>` where `T`&`E` are any and all types
 - `Result<T>` where `E` is implictly Void
-- `Result<>` where both `T`&`E` are Void
 
 ## Producing successes and failures with Ok/Err
 
@@ -172,9 +171,32 @@ In `do_i_like_this` the `try` and wrap is a pattern to drop the `E`(`Str`)
 value from `do_i_like_this_with_ctx`, since `fn do_i_like_this(dish: Str)
 Result<Str>` defines `E` as `Void`.
 
-## The garden/result package
+## The result package
 
+| function                         | signature                                          |
+| -------------------------------- | -------------------------------------------------- |
+| `result.unwrap(r)`               | `Result<T E>` -> `T`, terminates on Err            |
+| `result.unwrap_or(r default)`    | `Result<T E> T` -> `T`                             |
+| `result.is_ok(r)`                | `Result<T E>` -> `Bool`                            |
+| `result.is_err(r)`               | `Result<T E>` -> `Bool`                            |
+| `result.ok(r)`                   | `Result<T E>` -> `Result<T>`                       |
+| `result.err(r)`                  | `Result<T E>` -> `Result<E>`                       |
+| `result.and(a b)`                | `Result<T E> Result<U E>` -> `Result<U E>`         |
+| `result.or(a b)`                 | `Result<T E> Result<T F>` -> `Result<T F>`         |
+| `result.flatten(r)`              | `Result<Result<T E> E>` -> `Result<T E>`           |
 
+```garden
+import ("result" "str")
+
+let first = str.get("garden" 0)
+let none = str.get("garden" 9)
+
+result.is_ok(first)                       # true
+result.unwrap_or(none 0)                  # 0
+result.unwrap(result.or(none first))      # 103
+result.is_err(result.and(none first))     # true
+result.unwrap(result.flatten(Ok(first)))  # 103
+```
 
 ## Why is there no Maybe/Option/<insert fp concept here>
 

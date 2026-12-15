@@ -807,12 +807,13 @@ impl<'src, 'ast, 's, A: Arena, S: Allocator> Parser<'src, 'ast, 's, A, S> {
             Type::Result => {
                 self.advance()?;
                 self.expect(Type::LessThan)?;
-                // Result<> is Result<Void Void>
-                let ok = if self.cur().t == Type::GreaterThan {
-                    self.push_type(TypeExpr::Atom(Token::new(self.cur().start, 0, Type::Void)))
-                } else {
-                    self.parse_type()?
-                };
+                if self.cur().t == Type::GreaterThan {
+                    return Err(Diagnostic::at_token(
+                        "Expected a type after `Result<`",
+                        &self.cur,
+                    ));
+                }
+                let ok = self.parse_type()?;
                 let err = if self.cur().t == Type::GreaterThan {
                     None
                 } else {
@@ -900,7 +901,6 @@ mod tests {
         (str,"Result<Str>", "Result<Str>")
         (bool,"Result<Bool>", "Result<Bool>")
         (void,"Result<Void>", "Result<Void>")
-        (empty,"Result<>", "Result<>")
         (double_wrapped,"Result<Result<Void>>", "Result<Result<Void>>")
         (with_err,"Result<Int Str>", "Result<Int Str>")
         (explicit_void_err,"Result<Int Void>", "Result<Int Void>")
@@ -940,6 +940,14 @@ mod tests {
     }
 
     #[test]
+    fn empty_result_has_specific_error() {
+        let arena = BumpAlloc::new();
+        let l = Lexer::new(b"Result<>");
+        let mut p = Parser::new(l, &arena, &Global);
+        let err = p.parse_type().unwrap_err();
+        assert_eq!(err.message, "Expected a type after `Result<`");
+    }
+
     #[test]
     fn result_takes_at_most_two_types() {
         let arena = BumpAlloc::new();
