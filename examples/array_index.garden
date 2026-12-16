@@ -6,7 +6,7 @@ import "testing"
 fn sweep(xs:Array<Int> i:Int acc:Int) Int {
     match {
         i == 32 { acc }
-        { sweep(xs i + 1 acc + xs.[i]) }
+        _ { sweep(xs i + 1 acc + xs.[i]) }
     }
 }
 
@@ -14,7 +14,7 @@ fn sweep(xs:Array<Int> i:Int acc:Int) Int {
 fn rounds(xs:Array<Int> k:Int acc:Int) Int {
     match {
         k == 0 { acc }
-        { rounds(xs k - 1 acc + sweep(xs 0 0)) }
+        _ { rounds(xs k - 1 acc + sweep(xs 0 0)) }
     }
 }
 
@@ -22,7 +22,7 @@ fn rounds(xs:Array<Int> k:Int acc:Int) Int {
 fn blocks(xs:Array<Int> b:Int acc:Int) Int {
     match {
         b == 0 { acc }
-        { blocks(xs b - 1 acc + rounds(xs 2000 0)) }
+        _ { blocks(xs b - 1 acc + rounds(xs 2000 0)) }
     }
 }
 

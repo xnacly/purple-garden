@@ -1169,6 +1169,17 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
                     },
                 });
             }
+            ir::Instr::StoreImm {
+                imm, base, offset, ..
+            } if *offset <= i32::MAX as u32 => {
+                let base = self.ensure_register(*base);
+                let base = self.gpr(base);
+                self.emit(Insn::StoreMemImm {
+                    base,
+                    offset: *offset,
+                    imm: *imm,
+                });
+            }
             ir::Instr::Load {
                 dst, base, offset, ..
             } if *offset <= i32::MAX as u32 => {

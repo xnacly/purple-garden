@@ -74,6 +74,7 @@ impl<const B: bool> Handlers<B> {
             Tag::CastToBool => rr::cast_to_bool::<B>,
             Tag::Alloc => rk2u3u16::alloc::<B>,
             Tag::Store => rru16::store::<B>,
+            Tag::StoreI => ri5t16::store_i::<B>,
             Tag::Load => rru16::load::<B>,
             Tag::AddrOf => rru16::addr_of::<B>,
             Tag::Idx => rrri11::idx::<B>,

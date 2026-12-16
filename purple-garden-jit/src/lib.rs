@@ -404,16 +404,9 @@ mod tests_x86 {
                     offset: 16,
                     span: 0,
                 },
-                Instr::LoadConst {
-                    dst: TypeId {
-                        id: Id(4),
-                        ty: Type::Int,
-                    },
-                    value: Const::Int(255),
-                    span: 0,
-                },
-                Instr::Store {
-                    src: Id(4),
+                // sign extended to the whole word
+                Instr::StoreImm {
+                    imm: -255,
                     base: alloc_id,
                     offset: 24,
                     span: 0,
@@ -438,7 +431,7 @@ mod tests_x86 {
         enter(jit.code(), &mut vm);
         // SAFETY: r0 points at the 4 word alloc, no_gc keeps it alive
         let payload = unsafe { std::slice::from_raw_parts(vm.r(0).0 as *const u64, 4) };
-        assert_eq!(payload, &[1, 2, 3, 255]);
+        assert_eq!(payload, &[1, 2, 3, -255i64 as u64]);
     }
 
     #[test]
@@ -1999,7 +1992,7 @@ mod tests_x86 {
         }
     }
 
-    /// `fn f(n:Int a:Double b:Double) Double { match { n == 0 { a - b } { f(n - 1 b a) } } }`:
+    /// `fn f(n:Int a:Double b:Double) Double { match { n == 0 { a - b } _ { f(n - 1 b a) } } }`:
     /// the tail call swaps a and b, a cycle only the xmm scratch breaks, and the join's params
     /// are doubles only through the values its edge passes.
     #[test]

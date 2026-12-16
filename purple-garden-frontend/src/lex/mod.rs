@@ -458,12 +458,16 @@ mod tests {
     let
     fn
     match
+    _
+    Ok
+    Err
+    try
     Str
     Int
     Double
     Bool
     Void
-    Option
+    Result
     Array
     Foreign
     Record
@@ -475,12 +479,16 @@ mod tests {
                 Type::Let,
                 Type::Fn,
                 Type::Match,
+                Type::Underscore,
+                Type::Ok,
+                Type::Err,
+                Type::Try,
                 Type::Str,
                 Type::Int,
                 Type::Double,
                 Type::Bool,
                 Type::Void,
-                Type::Option,
+                Type::Result,
                 Type::Array,
                 Type::Foreign,
                 Type::Record,

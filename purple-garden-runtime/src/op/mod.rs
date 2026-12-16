@@ -344,6 +344,13 @@ ops! {
         offset: u16,
         src: u8,
     },
+    /// `*(r[base] + offset) = imm`, saves the [`Op::LoadI`] a [`Op::Store`] of a small constant
+    /// needs, for result tags and short array lengths
+    StoreI {
+        base: u8,
+        imm: i8,
+        offset: u16,
+    },
     Load {
         dst: u8,
         base: u8,

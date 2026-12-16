@@ -79,6 +79,7 @@ fn base_offset_mut<'instr>(
     match instr {
         ir::Instr::Load { base, offset, .. }
         | ir::Instr::Store { base, offset, .. }
+        | ir::Instr::StoreImm { base, offset, .. }
         | ir::Instr::AddrOf { base, offset, .. } => Some((base, offset)),
         _ => None,
     }

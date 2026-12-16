@@ -5,14 +5,13 @@ use lsp_server::{
     ResponseError,
 };
 use lsp_types::{
-    CodeActionProviderCapability, CompletionOptions, CompletionResponse, DiagnosticOptions,
-    FullDocumentDiagnosticReport, HoverProviderCapability, InitializeParams, OneOf,
-    PublishDiagnosticsParams, SaveOptions, ServerCapabilities, TextDocumentSyncKind,
-    TextDocumentSyncOptions, Uri,
+    CodeActionProviderCapability, CompletionOptions, CompletionResponse, HoverProviderCapability,
+    InitializeParams, OneOf, PublishDiagnosticsParams, SaveOptions, ServerCapabilities,
+    TextDocumentSyncKind, TextDocumentSyncOptions, Uri,
     notification::{
         DidChangeTextDocument, DidCloseTextDocument, DidOpenTextDocument, DidSaveTextDocument,
     },
-    request::{Completion, DocumentDiagnosticRequest, GotoDefinition, HoverRequest},
+    request::{Completion, GotoDefinition, HoverRequest},
 };
 
 use super::analysis::DocumentState;
@@ -69,13 +68,6 @@ fn server_capabilities() -> ServerCapabilities {
             trigger_characters: Some(completion_trigger_characters()),
             ..Default::default()
         }),
-        diagnostic_provider: Some(lsp_types::DiagnosticServerCapabilities::Options(
-            DiagnosticOptions {
-                inter_file_dependencies: false,
-                workspace_diagnostics: false,
-                ..Default::default()
-            },
-        )),
         definition_provider: Some(OneOf::Left(true)),
         code_action_provider: Some(CodeActionProviderCapability::Simple(true)),
         text_document_sync: Some(lsp_types::TextDocumentSyncCapability::Options(
@@ -148,7 +140,6 @@ impl Server {
             "textDocument/completion" => self.completion(req),
             "textDocument/hover" => self.hover(req),
             "textDocument/definition" => self.definition(req),
-            "textDocument/diagnostic" => self.diagnostic(req),
             "textDocument/codeAction" => self.code_action(req),
             _ => send_error(
                 &self.connection,
@@ -211,27 +202,6 @@ impl Server {
             .get(&pos.text_document.uri)
             .and_then(|state| state.definition_at(pos.text_document.uri, pos.position));
         send_response(&self.connection, id, definition)
-    }
-
-    fn diagnostic(&self, req: Request) -> LspResult<()> {
-        let Some((id, params)) =
-            request_params::<DocumentDiagnosticRequest>(&self.connection, req)?
-        else {
-            return Ok(());
-        };
-        let diagnostics = self
-            .documents
-            .get(&params.text_document.uri)
-            .map(DocumentState::diagnostics)
-            .unwrap_or_default();
-        send_response(
-            &self.connection,
-            id,
-            FullDocumentDiagnosticReport {
-                result_id: None,
-                items: diagnostics,
-            },
-        )
     }
 
     // Notifications are the only protocol messages that mutate the open-document map.

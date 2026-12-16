@@ -29,7 +29,7 @@ fn s9(x:Int) Int { s8(x) + 1 }
 fn drive(i:Int n:Int acc:Int) Int {
     match {
         i == n { acc }
-        { drive(i + 1  n  acc + s9(0)) }
+        _ { drive(i + 1  n  acc + s9(0)) }
     }
 }
 

@@ -42,14 +42,22 @@ impl<'src, 'ast> Ast<'src, 'ast> {
     #[must_use]
     pub fn span(&self, id: NodeId) -> Option<Span> {
         match self.node(id) {
-            Node::Atom { raw, .. } | Node::Ident { name: raw, .. } => Some(Span::from_token(raw)),
+            // a string's span includes its quotes, unlike its token's
+            Node::Atom { raw, .. } => Some(Span::new(raw.start as usize, raw.len as usize)),
+            Node::Ident { name: raw, .. } => Some(Span::from_token(raw)),
             Node::Bin { op, lhs, rhs, .. } => Some(Self::cover_spans(&[
                 self.span(*lhs)?,
                 Span::from_token(op),
                 self.span(*rhs)?,
             ])),
-            Node::Unary { op, rhs, .. } => {
+            Node::Unary { op, rhs, .. } | Node::Try { src: op, rhs, .. } => {
                 Some(Self::cover_spans(&[Span::from_token(op), self.span(*rhs)?]))
+            }
+            Node::Ok { src, close, .. } | Node::Err { src, close, .. } => {
+                Some(Self::cover_spans(&[
+                    Span::from_token(src),
+                    Self::close_span(*close),
+                ]))
             }
             Node::Let { name, rhs, .. } => Some(Self::cover_spans(&[
                 Span::from_token(name),
@@ -60,8 +68,14 @@ impl<'src, 'ast> Ast<'src, 'ast> {
             } else {
                 Span::from_token(name)
             }),
-            Node::Match { cases, default, .. } => {
-                let mut spans = Vec::new();
+            Node::Match {
+                start,
+                cases,
+                default,
+                close,
+                ..
+            } => {
+                let mut spans = vec![Span::new(*start as usize, 1), Self::close_span(*close)];
                 for ((token, condition), body) in *cases {
                     spans.push(Span::from_token(token));
                     spans.push(self.span(*condition)?);
@@ -75,20 +89,17 @@ impl<'src, 'ast> Ast<'src, 'ast> {
                 }
                 Some(Self::cover_spans(&spans))
             }
-            Node::Call { target, args, .. } => {
-                let mut spans = vec![self.span(*target)?];
-                for &arg in *args {
-                    spans.push(self.span(arg)?);
-                }
-                Some(Self::cover_spans(&spans))
-            }
+            Node::Call { target, close, .. } => Some(Self::cover_spans(&[
+                self.span(*target)?,
+                Self::close_span(*close),
+            ])),
             Node::Field { target, name, .. } => Some(Self::cover_spans(&[
                 self.span(*target)?,
                 Span::from_token(name),
             ])),
-            Node::Index { target, index, .. } => Some(Self::cover_spans(&[
+            Node::Index { target, close, .. } => Some(Self::cover_spans(&[
                 self.span(*target)?,
-                self.span(*index)?,
+                Self::close_span(*close),
             ])),
             Node::Cast { src, lhs, rhs, .. } => Some(Self::cover_spans(&[
                 self.span(*lhs)?,
@@ -112,20 +123,11 @@ impl<'src, 'ast> Ast<'src, 'ast> {
                 }
                 Some(Self::cover_spans(&spans))
             }
-            Node::Record { src, fields, .. } => {
-                let mut spans = vec![Span::from_token(src)];
-                for (field, value) in *fields {
-                    spans.push(Span::from_token(field));
-                    spans.push(self.span(*value)?);
-                }
-                Some(Self::cover_spans(&spans))
-            }
-            Node::Array { src, members, .. } => {
-                let mut spans = vec![Span::from_token(src)];
-                for &member in *members {
-                    spans.push(self.span(member)?);
-                }
-                Some(Self::cover_spans(&spans))
+            Node::Record { src, close, .. } | Node::Array { src, close, .. } => {
+                Some(Self::cover_spans(&[
+                    Span::from_token(src),
+                    Self::close_span(*close),
+                ]))
             }
         }
     }
@@ -149,7 +151,10 @@ impl<'src, 'ast> Ast<'src, 'ast> {
         Some(match self.node(id) {
             Node::Atom { raw, .. } | Node::Ident { name: raw, .. } => raw.start,
             Node::Bin { lhs, op, .. } => self.node_start(*lhs).unwrap_or(op.start),
-            Node::Unary { op, .. } => op.start,
+            Node::Unary { op: src, .. }
+            | Node::Ok { src, .. }
+            | Node::Err { src, .. }
+            | Node::Try { src, .. } => src.start,
             Node::Array { members, .. } => {
                 members.first().and_then(|&node| self.node_start(node))?
             }
@@ -177,7 +182,7 @@ impl<'src, 'ast> Ast<'src, 'ast> {
     pub fn type_token(&self, id: TypeExprId) -> &Token<'src> {
         match self.ty(id) {
             TypeExpr::Atom(token) | TypeExpr::Foreign(token) => token,
-            TypeExpr::Option(inner) | TypeExpr::Array(inner) => self.type_token(*inner),
+            TypeExpr::Result { ok: inner, .. } | TypeExpr::Array(inner) => self.type_token(*inner),
             TypeExpr::Record { src, .. } => src,
         }
     }
@@ -194,6 +199,10 @@ impl<'src, 'ast> Ast<'src, 'ast> {
             .map(|node| self.span(node))
             .collect::<Option<Vec<_>>>()?;
         (!spans.is_empty()).then(|| Self::cover_spans(&spans))
+    }
+
+    fn close_span(close: u32) -> Span {
+        Span::new(close as usize, 1)
     }
 
     fn cover_spans(spans: &[Span]) -> Span {
@@ -264,13 +273,17 @@ pub enum Node<'src, 'ast> {
     /// match {
     ///    <condition> <body>
     ///    <condition> <body>
-    ///    <default>
+    ///    _ <body>
     /// }
     Match {
         id: usize,
+        /// byte offset of the `match` keyword
+        start: u32,
         /// [((`condition_token`, condition), body)]
         cases: &'ast [((Token<'src>, NodeId), &'ast [NodeId])],
         default: (Token<'src>, &'ast [NodeId]),
+        /// byte offset of the closing delimiter
+        close: u32,
     },
 
     /// <target>(<args>)
@@ -278,6 +291,8 @@ pub enum Node<'src, 'ast> {
         id: usize,
         target: NodeId,
         args: &'ast [NodeId],
+        /// byte offset of the closing delimiter
+        close: u32,
     },
 
     /// <target>.<name>
@@ -293,6 +308,33 @@ pub enum Node<'src, 'ast> {
         src: Token<'src>,
         target: NodeId,
         index: NodeId,
+        /// byte offset of the closing delimiter
+        close: u32,
+    },
+
+    /// Ok(<value>), `value` is `None` for `Ok()`
+    Ok {
+        id: usize,
+        src: Token<'src>,
+        value: Option<NodeId>,
+        /// byte offset of the closing delimiter
+        close: u32,
+    },
+
+    /// Err(<value>), `value` is `None` for `Err()`
+    Err {
+        id: usize,
+        src: Token<'src>,
+        value: Option<NodeId>,
+        /// byte offset of the closing delimiter
+        close: u32,
+    },
+
+    /// try <rhs>
+    Try {
+        id: usize,
+        src: Token<'src>,
+        rhs: NodeId,
     },
 
     /// <lhs> as <rhs>
@@ -325,6 +367,8 @@ pub enum Node<'src, 'ast> {
         id: usize,
         src: Token<'src>,
         fields: &'ast [(Token<'src>, NodeId)],
+        /// byte offset of the closing delimiter
+        close: u32,
     },
 
     /// [<member>]
@@ -332,6 +376,8 @@ pub enum Node<'src, 'ast> {
         id: usize,
         src: Token<'src>,
         members: &'ast [NodeId],
+        /// byte offset of the closing delimiter
+        close: u32,
     },
 }
 
@@ -373,7 +419,10 @@ impl Node<'_, '_> {
             | Node::Extern { id, .. }
             | Node::Record { id, .. }
             | Node::Field { id, .. }
-            | Node::Index { id, .. } => *id,
+            | Node::Index { id, .. }
+            | Node::Ok { id, .. }
+            | Node::Err { id, .. }
+            | Node::Try { id, .. } => *id,
         }
     }
 }
@@ -382,7 +431,11 @@ impl Node<'_, '_> {
 pub enum TypeExpr<'src, 'ast> {
     Atom(Token<'src>),
     Foreign(Token<'src>),
-    Option(TypeExprId),
+    /// Result<ok> or Result<ok err>, `err` is `None` for the former, which means `Void`
+    Result {
+        ok: TypeExprId,
+        err: Option<TypeExprId>,
+    },
     Array(TypeExprId),
     Record {
         src: Token<'src>,
@@ -400,9 +453,15 @@ impl Display for TypeDisplay<'_, '_> {
         match self.ast.ty(self.id) {
             TypeExpr::Atom(token) => write!(f, "{}", token.text(self.ast.src)),
             TypeExpr::Foreign(token) => write!(f, "Foreign<{}>", token.text(self.ast.src)),
-            TypeExpr::Option(type_expr) => {
-                write!(f, "Option<{}>", self.ast.type_display(*type_expr))
+            TypeExpr::Result { ok, err: None } => {
+                write!(f, "Result<{}>", self.ast.type_display(*ok))
             }
+            TypeExpr::Result { ok, err: Some(err) } => write!(
+                f,
+                "Result<{} {}>",
+                self.ast.type_display(*ok),
+                self.ast.type_display(*err)
+            ),
             TypeExpr::Array(type_expr) => write!(f, "Array<{}>", self.ast.type_display(*type_expr)),
             TypeExpr::Record { fields, .. } => {
                 if fields.is_empty() {
@@ -521,6 +580,19 @@ impl<'src> Ast<'src, '_> {
                 self.fmt_node_inline(*rhs, f)?;
                 write!(f, ")")
             }
+            Node::Ok { src, value, .. } | Node::Err { src, value, .. } => {
+                write!(f, "({}", src.t.as_str())?;
+                if let Some(value) = value {
+                    write!(f, " ")?;
+                    self.fmt_node_inline(*value, f)?;
+                }
+                write!(f, ")")
+            }
+            Node::Try { rhs, .. } => {
+                write!(f, "(try ")?;
+                self.fmt_node_inline(*rhs, f)?;
+                write!(f, ")")
+            }
             Node::Match { .. } | Node::Fn { .. } | Node::Import { .. } | Node::Extern { .. } => {
                 unreachable!("record values are expressions")
             }
@@ -587,11 +659,19 @@ impl<'src> Ast<'src, '_> {
                 self.fmt_node_sexpr(*rhs, f, indent + 1)?;
                 writeln!(f, "{pad})")
             }
-            Node::Unary { op, rhs, .. } => {
-                writeln!(f, "{}({}", pad, op.t.as_str())?;
+            Node::Unary { op: src, rhs, .. } | Node::Try { src, rhs, .. } => {
+                writeln!(f, "{}({}", pad, src.t.as_str())?;
                 self.fmt_node_sexpr(*rhs, f, indent + 1)?;
                 writeln!(f, "{pad})")
             }
+            Node::Ok { src, value, .. } | Node::Err { src, value, .. } => match value {
+                Some(value) => {
+                    writeln!(f, "{}({}", pad, src.t.as_str())?;
+                    self.fmt_node_sexpr(*value, f, indent + 1)?;
+                    writeln!(f, "{pad})")
+                }
+                None => writeln!(f, "{}({})", pad, src.t.as_str()),
+            },
             Node::Array { members, .. } => {
                 writeln!(f, "{pad}(array")?;
                 for member in *members {

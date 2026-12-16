@@ -6,7 +6,7 @@ import "testing"
 fn factorial(n:Int a:Int) Int {
     match {
         n == 0 { a }
-        { factorial(n-1 n*a) }
+        _ { factorial(n-1 n*a) }
     }
 }
 

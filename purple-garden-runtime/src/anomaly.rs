@@ -9,6 +9,14 @@ pub enum Anomaly {
     StackOverflow { pc: usize },
     AssertionFailed { pc: usize },
     IndexOutOfBounds { pc: usize },
+    Terminated { pc: usize, reason: Termination },
+}
+
+/// Why the program [`Anomaly::Terminated`]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Termination {
+    /// `result.unwrap` or a top-level `try` on an Err
+    Err,
 }
 
 impl std::fmt::Display for Anomaly {
@@ -26,6 +34,10 @@ impl Anomaly {
         match check {
             purple_garden_ir::Check::Assertion => Anomaly::AssertionFailed { pc },
             purple_garden_ir::Check::InBounds => Anomaly::IndexOutOfBounds { pc },
+            purple_garden_ir::Check::IsOk => Anomaly::Terminated {
+                pc,
+                reason: Termination::Err,
+            },
         }
     }
 
@@ -37,6 +49,10 @@ impl Anomaly {
             Anomaly::StackOverflow { .. } => "Stack space exhausted",
             Anomaly::AssertionFailed { .. } => "Assertion failed",
             Anomaly::IndexOutOfBounds { .. } => "Index out of bounds",
+            Anomaly::Terminated {
+                reason: Termination::Err,
+                ..
+            } => "Terminated by an Err",
         }
     }
 
@@ -49,7 +65,8 @@ impl Anomaly {
             | Anomaly::StackOverflow { pc }
             | Anomaly::AllocationFailed { pc }
             | Anomaly::AssertionFailed { pc }
-            | Anomaly::IndexOutOfBounds { pc } => *pc,
+            | Anomaly::IndexOutOfBounds { pc }
+            | Anomaly::Terminated { pc, .. } => *pc,
         }
     }
 }

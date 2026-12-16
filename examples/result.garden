@@ -1,0 +1,82 @@
+# Ok and Err box their payload behind a tag: atoms inline, strings, records and results as
+# their pointer, Void not at all. Results are read back through the result package.
+import ("result" "str" "testing")
+
+#! The digit c encodes, c itself if it is none.
+fn digit(c:Int) Result<Int Int> {
+    match {
+        c < 48 | c > 57 { Err(c) }
+        _ { Ok(c - 48) }
+    }
+}
+
+#! s unless it is empty.
+fn non_empty(s:Str) Result<Str> {
+    match {
+        s == "" { Err() }
+        _ { Ok(s) }
+    }
+}
+
+#! Half of an even n.
+fn half(n:Int) Result<Double Str> {
+    match {
+        n % 2 == 1 { Err("odd") }
+        _ { Ok(n as Double / 2.0) }
+    }
+}
+
+#! A point for non-negative coordinates, Err(true) if x negative.
+fn point(x:Int y:Int) Result<Record<x:Int y:Int> Bool> {
+    match {
+        x < 0 | y < 0 { Err(x < 0) }
+        _ { Ok({x: x y: y}) }
+    }
+}
+
+#! The digit of the first non-empty string's length.
+fn first(a:Str b:Str) Result<Result<Int Int>> {
+    match {
+        a != "" { Ok(digit(48 + str.len(a))) }
+        b != "" { Ok(digit(48 + str.len(b))) }
+        _ { Err() }
+    }
+}
+
+#! The digit b encodes, if a encodes one.
+fn digits(a:Int b:Int) Result<Result<Int Int> Int> {
+    let _ = try digit(a)
+    Ok(digit(b))
+}
+
+testing.assert(result.unwrap(digit(55)) == 7)
+testing.assert(result.unwrap_or(digit(97) 0 - 1) == 0 - 1)
+
+testing.assert(result.unwrap(non_empty("garden")) == "garden")
+testing.assert(result.unwrap_or(non_empty("") "none") == "none")
+
+testing.assert(result.unwrap(half(5 * 2)) > 4.9)
+testing.assert(result.unwrap_or(half(5) 0.5) < 0.6)
+
+testing.assert(result.unwrap(point(3 4)).y == 4)
+testing.assert(result.unwrap_or(point(0 - 1 4) {x: 0 y: 0}).x == 0)
+
+testing.assert(result.unwrap(result.unwrap(first("" "abc"))) == 3)
+
+testing.assert(result.is_ok(digit(55)))
+testing.assert(result.is_err(non_empty("")))
+testing.assert(result.is_ok(half(5)) == false)
+
+testing.assert(result.unwrap(result.ok(digit(55))) == 7)
+testing.assert(result.is_err(result.ok(half(5))))
+testing.assert(result.unwrap(result.err(half(5))) == "odd")
+testing.assert(result.is_err(result.err(digit(55))))
+
+testing.assert(result.unwrap(result.and(digit(55) digit(50))) == 2)
+testing.assert(result.unwrap_or(result.and(digit(97) digit(50)) 0) == 0)
+testing.assert(result.unwrap(result.or(digit(97) digit(50))) == 2)
+testing.assert(result.unwrap(result.or(point(0 - 1 0) point(1 2))).y == 2)
+
+testing.assert(result.unwrap(result.flatten(digits(48 55))) == 7)
+testing.assert(result.unwrap_or(result.flatten(digits(48 97)) 0) == 0)
+testing.assert(result.unwrap_or(result.flatten(digits(97 55)) 0) == 0)

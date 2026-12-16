@@ -17,7 +17,8 @@ use crate::{
     lex::{self, Token, Type},
 };
 use purple_garden_ir::{
-    BinOp, Block, Const, EMPTY_PARAMS, Func, Id, Instr, ParamsId, Terminator, TypeId, ptype,
+    BinOp, Block, Check, Const, EMPTY_PARAMS, Func, Id, Instr, ParamsId, Terminator, TypeId, UnOp,
+    ptype::{self, WORD_ALIGN, WORD_SIZE},
 };
 use purple_garden_runtime::Pkg;
 use purple_garden_shared::hash::FxBuildHasher;
@@ -256,6 +257,60 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
         }
     }
 
+    /// Keeps the operand `value` alive while its later siblings are lowered: held like a local, it
+    /// is passed through every edge a branch among them creates (match, try, `&`, `|`)
+    fn hold(&mut self, value: Id) -> usize {
+        let slot = self.values.len();
+        self.values.push(value);
+        self.ctx.locals.push(("", slot));
+        slot
+    }
+
+    /// The current id of the value held in `slot`, a block param once a sibling branched
+    fn held(&self, slot: usize) -> Id {
+        self.values[slot]
+    }
+
+    /// Drops the hold of `slot` and every hold after it
+    fn release(&mut self, slot: usize) {
+        self.values.truncate(slot);
+        self.ctx.locals.retain(|&(_, local)| local < slot);
+    }
+
+    /// `dst = ` the payload of the Result `from`, traps with [`Check::IsOk`] on an Err. A Void
+    /// `dst` has no payload to load, the assert defines it.
+    fn unwrap(&mut self, from: Id, dst: TypeId<'lower>, span: u32) {
+        let tag = self.ctx.func.new_id();
+        self.emit(Instr::Load {
+            dst: TypeId {
+                id: tag,
+                ty: ptype::Type::Bool,
+            },
+            base: from,
+            offset: 0,
+            span,
+        });
+        let void = matches!(dst.ty, ptype::Type::Void);
+        let checked = if void { dst.id } else { self.ctx.func.new_id() };
+        self.emit(Instr::Un {
+            op: UnOp::Assert(Check::IsOk),
+            dst: TypeId {
+                id: checked,
+                ty: ptype::Type::Void,
+            },
+            src: tag,
+            span,
+        });
+        if !void {
+            self.emit(Instr::Load {
+                dst,
+                base: from,
+                offset: WORD_SIZE as u32,
+                span,
+            });
+        }
+    }
+
     /// Switches to `block`, giving it `result` (if any) and a fresh param for each of the sorted
     /// `values`, then rebinds every binding of a value to its param. Fresh ids ascend, so the
     /// params stay in the order of `values`.
@@ -372,12 +427,14 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
             .intern_params(std::iter::once(result).chain(values.iter().copied()))
     }
 
+    /// Lower `node_id` into memory at `base + offset`, `base` is the slot of a held pointer, see
+    /// [`Lower::hold`]
     fn lower_node_into(
         &mut self,
         ast: &'lower Ast<'lower, 'lower>,
         node_id: NodeId,
         ty: &ptype::Type<'lower>,
-        base: Id,
+        base: usize,
         offset: u32,
         span: u32,
     ) -> Result<(), Diagnostic> {
@@ -404,7 +461,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
             unreachable!("node lowered into memory must produce a value");
         };
 
-        self.store_into(ty, src, base, offset, span);
+        self.store_into(ty, src, self.held(base), offset, span);
 
         Ok(())
     }
@@ -514,7 +571,10 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     unreachable!("the typechecker only lets arrays be indexed");
                 };
                 let base = self.lower_node(ast, *target)?.unwrap();
+                let slot = self.hold(base);
                 let idx = self.lower_node(ast, *index)?.unwrap();
+                let base = self.held(slot);
+                self.release(slot);
                 // the element is read through its address, like a record field
                 let ptr = self.value(ptype::Type::Ptr(element), |dst| Instr::Index {
                     dst,
@@ -538,9 +598,12 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 let Some(lhs) = self.lower_node(ast, *lhs)? else {
                     unreachable!()
                 };
+                let slot = self.hold(lhs);
                 let Some(rhs) = self.lower_node(ast, *rhs)? else {
                     unreachable!()
                 };
+                let lhs = self.held(slot);
+                self.release(slot);
 
                 let dst_id = self.ctx.func.new_id();
                 let dst = TypeId {
@@ -668,6 +731,10 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     _ => unreachable!(),
                 }
             }
+            Node::Let { name, rhs, .. } if name.t == Type::Underscore => {
+                self.lower_node(ast, *rhs)?;
+                None
+            }
             Node::Let { id, name, rhs, .. } => {
                 let Type::Ident = name.t else { unreachable!() };
                 if let Some(value) = self.lower_node(ast, *rhs)? {
@@ -760,14 +827,19 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 self.functions.push(ctx.func);
                 None
             }
-            Node::Call { target, args, id } => {
-                let mut a = Vec::new_in(self.scratch.clone());
+            Node::Call {
+                target, args, id, ..
+            } => {
+                let first = self.values.len();
                 for &arg in *args {
                     let Some(id) = self.lower_node(ast, arg)? else {
                         unreachable!();
                     };
-                    a.push(id);
+                    self.hold(id);
                 }
+                let mut a = Vec::new_in(self.scratch.clone());
+                a.extend_from_slice(&self.values[first..]);
+                self.release(first);
 
                 let dst_id = self.ctx.func.new_id();
                 let mut dst = TypeId {
@@ -848,6 +920,9 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                                     span,
                                 });
                             }
+                            Some(purple_garden_ir::Intrinsic::Unwrap) => {
+                                self.unwrap(a[0], dst, span)
+                            }
                             None => {
                                 let args = self.ctx.func.intern_params(a);
                                 self.emit(Instr::Sys {
@@ -923,6 +998,140 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 None
             }
             Node::Extern { .. } => None,
+            Node::Ok { id, src, value, .. } | Node::Err { id, src, value, .. } => {
+                let Some(ty) = self.types.get(*id).cloned() else {
+                    unreachable!();
+                };
+
+                let Ok(layout) = Layout::from_size_align(2 * WORD_SIZE, WORD_ALIGN) else {
+                    unreachable!();
+                };
+                let id = self.ctx.func.new_id();
+                self.emit(Instr::Alloc {
+                    dst: TypeId { id, ty },
+                    layout,
+                    span: src.start,
+                });
+
+                self.emit(Instr::StoreImm {
+                    // tag: 1 is Ok, 0 is Err, see ptype::Type::Result type layout
+                    imm: matches!(node, Node::Ok { .. }) as i32,
+                    base: id,
+                    offset: 0,
+                    span: src.start,
+                });
+
+                // the payload is the value's word, records are kept as a pointer
+                let slot = self.hold(id);
+                if let Some(value) = value {
+                    let payload = self.lower_node(ast, *value)?;
+                    let is_void = matches!(
+                        self.types.get(ast.value_id(*value)),
+                        Some(ptype::Type::Void)
+                    );
+
+                    // a Void payload is never read, its word stays unwritten
+                    if !is_void {
+                        let Some(payload) = payload else {
+                            unreachable!("a non Void Ok payload must produce a value");
+                        };
+                        self.emit(Instr::Store {
+                            src: payload,
+                            base: self.held(slot),
+                            offset: WORD_SIZE as u32,
+                            span: src.start,
+                        });
+                    }
+                }
+                let id = self.held(slot);
+                self.release(slot);
+                Some(id)
+            }
+            Node::Try { id, src, rhs } => {
+                let Some(from) = self.lower_node(ast, *rhs)? else {
+                    unreachable!();
+                };
+
+                // PERF: Result<T E>, where sizeof(Result<T>) is allocated even though maybe, only
+                // the error is bubbled up, for which we could reuse the original result allocation,
+                // for instance:
+                //
+                // ```garden
+                // # allocates first Result<() Str>
+                // let e = Err("ello mate")
+                // # allocates second Result<() Str>, even though first result is bubbled up
+                // # and second not used
+                // Ok(try e)
+                // ```
+
+                // there is no caller to hand the Err to at the top level
+                if self.ctx.func.id == Id(0) {
+                    let Some(ty) = self.types.get(*id).cloned() else {
+                        unreachable!();
+                    };
+                    let dst = self.ctx.func.new_id();
+                    let void = matches!(ty, ptype::Type::Void);
+                    self.unwrap(from, TypeId { id: dst, ty }, src.start);
+                    return Ok((!void).then_some(dst));
+                }
+
+                let tag = self.ctx.func.new_id();
+                // fetch tag
+                self.emit(Instr::Load {
+                    dst: TypeId {
+                        id: tag,
+                        ty: ptype::Type::Bool,
+                    },
+                    base: from,
+                    offset: 0,
+                    span: src.start,
+                });
+
+                let ok = self.new_block();
+                let err = self.new_block();
+                let values = self.bound_values();
+                let ok_args = self
+                    .ctx
+                    .func
+                    .intern_params(std::iter::once(from).chain(values.iter().copied()));
+                let err_args = self.ctx.func.intern_params([from]);
+
+                // check if tag is Ok, jmp to ok if so, to err, if not
+                self.block_mut(self.ctx.block).term = Some(Terminator::Branch {
+                    cond: tag,
+                    yes: (ok, ok_args),
+                    no: (err, err_args),
+                    span: src.start,
+                });
+
+                // Err returned as it was, payload is fine that way
+                let err_box = self.ctx.func.new_id();
+                self.enter_block(err, &[], Some(err_box));
+                self.block_mut(err).term = Some(Terminator::Return {
+                    value: Some(err_box),
+                    span: src.start,
+                });
+
+                let ok_box = self.ctx.func.new_id();
+                self.enter_block(ok, &values, Some(ok_box));
+                let Some(ty) = self.types.get(*id).cloned() else {
+                    unreachable!();
+                };
+                // we have nothing fetch and hand back, its Result<Void,E> :O
+                if matches!(ty, ptype::Type::Void) {
+                    return Ok(None);
+                }
+                let payload = self.ctx.func.new_id();
+                self.emit(Instr::Load {
+                    dst: TypeId { id: payload, ty },
+                    base: ok_box,
+                    // Result.0 = tag
+                    // Result.1 = payload:
+                    offset: WORD_SIZE as u32,
+                    span: src.start,
+                });
+                Some(payload)
+            }
             Node::Cast { id, lhs, src, .. } => {
                 let src_ty = self
                     .types
@@ -1045,7 +1254,9 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 self.enter_block(join, &values, Some(result));
                 Some(result)
             }
-            Node::Array { id, src, members } => {
+            Node::Array {
+                id, src, members, ..
+            } => {
                 let Some(ty) = self.types.get(*id).cloned() else {
                     unreachable!();
                 };
@@ -1072,33 +1283,26 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     span: src.start,
                 });
 
-                // PERF: replace this with StoreImm
-                let len_id = self.ctx.func.new_id();
-                self.emit(Instr::LoadConst {
-                    dst: TypeId {
-                        id: len_id,
-                        ty: ptype::Type::Int,
-                    },
-                    value: i64::try_from(members.len())
-                        .expect("Too large of an array, sorry mate")
-                        .into(),
-                    span: src.start,
-                });
-                self.emit(Instr::Store {
-                    src: len_id,
+                self.emit(Instr::StoreImm {
+                    imm: i32::try_from(members.len()).expect("Too large of an array, sorry mate"),
                     base: array_id,
                     offset: 0,
                     span: src.start,
                 });
 
+                let base = self.hold(array_id);
                 for (i, member) in members.iter().enumerate() {
                     let offset = header_size + member_size * i;
-                    self.lower_node_into(ast, *member, &inner, array_id, offset as u32, src.start)?;
+                    self.lower_node_into(ast, *member, &inner, base, offset as u32, src.start)?;
                 }
+                let array_id = self.held(base);
+                self.release(base);
 
                 Some(array_id)
             }
-            Node::Record { id, src, fields } => {
+            Node::Record {
+                id, src, fields, ..
+            } => {
                 let Some(record_ty) = self.types.get(*id).cloned() else {
                     unreachable!();
                 };
@@ -1110,7 +1314,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     span: src.start,
                 });
 
-                let base = id;
+                let base = self.hold(id);
                 for (tok, value) in *fields {
                     let lex::Type::Ident = tok.t else {
                         unreachable!();
@@ -1123,8 +1327,10 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     let field_ty = self.types.get(ast.value_id(*value)).cloned().unwrap();
                     self.lower_node_into(ast, *value, &field_ty, base, offset, tok.start)?;
                 }
+                let id = self.held(base);
+                self.release(base);
 
-                Some(base)
+                Some(id)
             }
         })
     }

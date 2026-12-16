@@ -8,7 +8,7 @@ fn is_composite(n:Int d:Int) Bool {
     match {
         d * d > n { false }
         n % d == 0 { true }
-        { is_composite(n d + 1) }
+        _ { is_composite(n d + 1) }
     }
 }
 
@@ -17,7 +17,7 @@ fn count_primes(i:Int n:Int acc:Int) Int {
     match {
         i > n { acc }
         is_composite(i 2) { count_primes(i + 1 n acc) }
-        { count_primes(i + 1 n acc + 1) }
+        _ { count_primes(i + 1 n acc + 1) }
     }
 }
 

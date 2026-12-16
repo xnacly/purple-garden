@@ -5,7 +5,7 @@ import "testing"
 fn factorial(n:Int a:Int) Int {
     match {
         n == 0 { a }
-        { factorial(n-1 n*a) }
+        _ { factorial(n-1 n*a) }
     }
 }
 testing.assert(factorial(16 1) == 20922789888000)
@@ -15,7 +15,7 @@ fn fibt(n:Int a:Int b:Int) Int {
     match {
         n == 0 { a }
         n == 1 { b } 
-        { fibt(n-1 b a+b) }
+        _ { fibt(n-1 b a+b) }
     }
 }
 testing.assert(fibt(35 0 1) == 9227465)
@@ -25,7 +25,7 @@ fn fib(n:Int) Int {
     match {
         n == 0 { 0 }
         n == 1 { 1 }
-        { fib(n - 1) + fib(n - 2) }
+        _ { fib(n - 1) + fib(n - 2) }
     }
 }
 

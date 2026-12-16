@@ -27,7 +27,7 @@ pub const MAX_ALLOC_SIZE: usize = isize::MAX as usize;
 pub enum AllocType {
     Record = 0,
     Array = 1,
-    Option = 2,
+    Result = 2,
     String = 3,
 }
 
@@ -35,7 +35,7 @@ impl AllocType {
     pub fn from_ty(value: &purple_garden_ir::ptype::Type<'_>) -> Option<Self> {
         Some(match value {
             purple_garden_ir::ptype::Type::Str => Self::String,
-            purple_garden_ir::ptype::Type::Option(_) => Self::Option,
+            purple_garden_ir::ptype::Type::Result(..) => Self::Result,
             purple_garden_ir::ptype::Type::Array(_) => Self::Array,
             purple_garden_ir::ptype::Type::Record(_) => Self::Record,
             _ => return None,
@@ -46,7 +46,7 @@ impl AllocType {
         Some(match value {
             0 => Self::Record,
             1 => Self::Array,
-            2 => Self::Option,
+            2 => Self::Result,
             3 => Self::String,
             _ => return None,
         })
@@ -247,7 +247,9 @@ impl<A: Allocator> Gc<A> {
 
     pub fn grow(&mut self, layout: Layout) -> Result<(), String> {
         let required = METADATA_SIZE + PAYLOAD_ALIGN + layout.size();
-        let page_size = align_up(required.max(self.page_size), self.page_size);
+        // SAFETY: new_in pushes a page and pages never shrink
+        let last = unsafe { self.pages.last().unwrap_unchecked() }.cap;
+        let page_size = align_up(required.max(last * 2), self.page_size);
         self.push_page(page_size)
     }
 }
@@ -307,7 +309,7 @@ mod tests {
             (AllocType::Record, 16),
             (AllocType::String, 24),
             (AllocType::Array, 8),
-            (AllocType::Option, 1),
+            (AllocType::Result, 1),
         ];
 
         let payloads =
@@ -353,5 +355,15 @@ mod tests {
         );
         assert!(gc.total_alloc() > gc.total_used());
         assert!(gc.total_used() >= oversized);
+    }
+
+    #[test]
+    fn grow_doubles_the_last_page() {
+        let mut gc = Gc::new();
+        let page_size = gc.page_size;
+        for cap in [2, 4, 8] {
+            gc.grow(layout(1, 8)).expect("mmap the next page");
+            assert_eq!(gc.pages.last().unwrap().cap, cap * page_size);
+        }
     }
 }

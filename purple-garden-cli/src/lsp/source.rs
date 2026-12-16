@@ -14,7 +14,13 @@ pub(super) fn node_span(ast: &Ast<'_, '_>, node_id: NodeId) -> Option<Span> {
             token_span(op),
             node_span(ast, *rhs)?,
         ])),
-        Node::Unary { op, rhs, .. } => Some(cover_spans(&[token_span(op), node_span(ast, *rhs)?])),
+        Node::Unary { op, rhs, .. } | Node::Try { src: op, rhs, .. } => {
+            Some(cover_spans(&[token_span(op), node_span(ast, *rhs)?]))
+        }
+        Node::Ok { src, value, .. } | Node::Err { src, value, .. } => Some(match value {
+            Some(value) => cover_spans(&[token_span(src), node_span(ast, *value)?]),
+            None => token_span(src),
+        }),
         Node::Array { src, members, .. } => {
             let mut spans = vec![token_span(src)];
             for &member in *members {

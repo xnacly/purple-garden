@@ -92,9 +92,15 @@ impl<'t, A: Allocator> TypecheckOutput<'t, A> {
                 self.render_node(ast, *lhs, indent + 1, out);
                 self.render_node(ast, *rhs, indent + 1, out);
             }
-            Node::Unary { id, op, rhs } => {
-                self.render_value(indent, op.t.as_str(), self.type_at(*id), out);
+            Node::Unary { id, op: src, rhs } | Node::Try { id, src, rhs } => {
+                self.render_value(indent, src.t.as_str(), self.type_at(*id), out);
                 self.render_node(ast, *rhs, indent + 1, out);
+            }
+            Node::Ok { id, src, value, .. } | Node::Err { id, src, value, .. } => {
+                self.render_value(indent, src.t.as_str(), self.type_at(*id), out);
+                if let Some(value) = value {
+                    self.render_node(ast, *value, indent + 1, out);
+                }
             }
             Node::Array { id, members, .. } => {
                 self.render_value(indent, "array", self.type_at(*id), out);
@@ -136,7 +142,9 @@ impl<'t, A: Allocator> TypecheckOutput<'t, A> {
                     self.render_node(ast, node, indent + 1, out);
                 }
             }
-            Node::Match { id, cases, default } => {
+            Node::Match {
+                id, cases, default, ..
+            } => {
                 self.render_value(indent, "match", self.type_at(*id), out);
                 for &((_, condition), body) in *cases {
                     self.render_node(ast, condition, indent + 1, out);
@@ -148,7 +156,9 @@ impl<'t, A: Allocator> TypecheckOutput<'t, A> {
                     self.render_node(ast, node, indent + 1, out);
                 }
             }
-            Node::Call { id, target, args } => {
+            Node::Call {
+                id, target, args, ..
+            } => {
                 self.render_value(indent, "call", self.type_at(*id), out);
                 self.render_callee(ast, *target, indent + 1, out);
                 for &arg in *args {

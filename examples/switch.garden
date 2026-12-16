@@ -1,6 +1,6 @@
 # Match chains opt::ir::switch_fold turns into a Switch: one subject compared
 # against at least four distinct keys. `beta` repeats, the first arm wins.
-import "opt"
+import "result"
 import "str"
 import "testing"
 
@@ -12,7 +12,7 @@ fn keyword(w:Str) Int {
         w == "gamma" { 3 }
         w == "beta" { 99 }
         w == "delta" { 4 }
-        { 0 }
+        _ { 0 }
     }
 }
 
@@ -23,7 +23,7 @@ fn sparse(n:Int) Int {
         n == 7 { 2 }
         n == 9 { 3 }
         n == 42 { 4 }
-        { 0 }
+        _ { 0 }
     }
 }
 
@@ -34,7 +34,7 @@ fn weight(n:Int) Double {
         n == 1 { 1.5 }
         n == 2 { 2.5 }
         n == 3 { -4.0 }
-        { 9.0 }
+        _ { 9.0 }
     }
 }
 
@@ -44,7 +44,7 @@ fn scaled(n:Int) Double {
 }
 
 testing.assert(keyword("alpha") == 1)
-testing.assert(keyword(opt.or(str.slice("xbetax" 1 5) "")) == 2)
+testing.assert(keyword(result.unwrap_or(str.slice("xbetax" 1 5) "")) == 2)
 testing.assert(keyword("delta") == 4)
 testing.assert(keyword("epsilon") == 0)
 testing.assert(sparse(9) == 3)

@@ -24,7 +24,7 @@ pub mod vm;
 
 pub const REGISTER_COUNT: usize = 32;
 
-pub use crate::anomaly::Anomaly;
+pub use crate::anomaly::{Anomaly, Termination};
 pub use crate::gc::{AllocType, Gc, Metadata};
 pub use crate::jit_helpers::{
     jit_alloc, jit_trap_assert, jit_trap_div_zero, jit_trap_stack_overflow,

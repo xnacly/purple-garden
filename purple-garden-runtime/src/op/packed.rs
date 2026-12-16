@@ -151,7 +151,7 @@ impl Packed {
 /// u26      := func26
 /// rt16     := cond5 target16
 /// rrt16    := lhs5 rhs5 target16
-/// ri5t16   := lhs5 imm5 target16
+/// ri5t16   := lhs5 imm5 target16, also base5 imm5 offset16
 /// rru16    := r5 r5 offset16
 /// rk1u20   := subject5 kind1 table20
 /// rrk1u15  := dst5 subject5 kind1 table15
@@ -328,6 +328,10 @@ impl super::Op {
                     crate::op::Op::JmpNeI { lhs, imm, target } => {
                         debug_assert!((-16..16).contains(&imm));
                         encode_packed!(ri5t16, lhs, imm, target)
+                    }
+                    crate::op::Op::StoreI { base, imm, offset } => {
+                        debug_assert!((-16..16).contains(&imm));
+                        encode_packed!(ri5t16, base, imm, offset)
                     }
 
                     // rru16, the value register first, then the base
@@ -518,6 +522,15 @@ mod tests {
             (1, -16, 3)
         );
         assert_eq!(
+            enc(Op::StoreI {
+                base: 31,
+                imm: 15,
+                offset: u16::MAX
+            })
+            .ri5t16(),
+            (31, 15, u16::MAX)
+        );
+        assert_eq!(
             enc(Op::Load {
                 dst: 1,
                 base: 2,
@@ -593,6 +606,7 @@ mod tests {
             (Op::JmpSNe { lhs: 1, rhs: 2, target: u16::MAX }, Tag::JmpSNe, 0xFFFF_1040),
             (Op::JmpNeI { lhs: 1, imm: -1, target: 3 }, Tag::JmpNeI, 0x0003_F840),
             (Op::Store { base: 2, offset: u16::MAX, src: 1 }, Tag::Store, 0xFFFF_1040),
+            (Op::StoreI { base: 1, imm: -1, offset: u16::MAX }, Tag::StoreI, 0xFFFF_F840),
             (Op::Switch { kind: SwitchKind::Int, subject: 3, table: u16::MAX }, Tag::Switch, 0x0FFF_F8C0),
             (Op::Lookup { kind: SwitchKind::Int, dst: 1, subject: 2, table: (1 << 15) - 1 }, Tag::Lookup, 0xFFFF_1040),
             (Op::Alloc { dst: 3, kind: AllocType::String, size: u16::MAX, align: 128 }, Tag::Alloc, 0xFFFF_F8C0),

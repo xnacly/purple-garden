@@ -334,7 +334,7 @@ mod tests {
     }
 
     /// Nested match: the inner join b4 only forwards to the outer join b3, as
-    /// lowered for `match { c { 7 } { match { ... { 8 } } } }`. Both arms must
+    /// lowered for `match { c { 7 } _ { match { ... _ { 8 } } } }`. Both arms must
     /// return directly and both joins become dead.
     #[test]
     fn inlines_through_forwarding_join() {

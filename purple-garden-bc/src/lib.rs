@@ -155,6 +155,8 @@ const TMP: u8 = SCRATCH - 1;
 const LOAD_I_BITS: u32 = 21;
 /// Bits of [`Op::JmpNeI`]'s immediate in the packed encoding.
 const JMP_IMM_BITS: u32 = 5;
+/// Bits of [`Op::StoreI`]'s immediate in the packed encoding.
+const STORE_I_BITS: u32 = 5;
 /// Bits of [`Op::LoadG`]'s index in the packed encoding.
 const LOAD_G_BITS: u32 = 21;
 
@@ -1228,6 +1230,23 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
                     src,
                 });
             }
+            ir::Instr::StoreImm {
+                imm, base, offset, ..
+            } => {
+                let base = self.ensure_register(*base);
+                let offset = u16::try_from(*offset).expect("record offset past Op::StoreI's");
+                if fits_signed(i64::from(*imm), STORE_I_BITS) {
+                    self.emit(Op::StoreI {
+                        base,
+                        imm: *imm as i8,
+                        offset,
+                    });
+                } else {
+                    let src = self.next_tmp();
+                    self.load_int(src, i64::from(*imm));
+                    self.emit(Op::Store { base, offset, src });
+                }
+            }
             ir::Instr::Load {
                 dst, base, offset, ..
             } => {
@@ -2061,6 +2080,55 @@ mod tests {
             )),
             "expected Store to lower to bytecode Store: {:?}",
             ops
+        );
+    }
+
+    #[test]
+    fn lowers_store_imm_to_store_i_or_load_and_store() {
+        let ops = compile_one(entry_fun(
+            vec![
+                Instr::Alloc {
+                    dst: type_id(0, Type::Record(&[])),
+                    layout: Layout::from_size_align(16, 8).unwrap(),
+                    span: 0,
+                },
+                Instr::StoreImm {
+                    imm: 1,
+                    base: Id(0),
+                    offset: 0,
+                    span: 0,
+                },
+                Instr::StoreImm {
+                    imm: 1 << 20,
+                    base: Id(0),
+                    offset: 8,
+                    span: 0,
+                },
+            ],
+            None,
+        ));
+
+        assert!(
+            has_op(&ops, |op| matches!(
+                op,
+                Op::StoreI {
+                    base: 0,
+                    imm: 1,
+                    offset: 0
+                }
+            )),
+            "expected a 5 bit StoreImm to lower to StoreI: {ops:?}"
+        );
+        assert!(
+            has_op(&ops, |op| matches!(
+                op,
+                Op::Store {
+                    base: 0,
+                    offset: 8,
+                    src: SCRATCH
+                }
+            )),
+            "expected a wide StoreImm to go through SCRATCH: {ops:?}"
         );
     }
 

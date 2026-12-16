@@ -15,3 +15,19 @@ pub(super) unsafe fn jmp_ne_i<const B: bool>(
         next!(vm, regs, code, pc.wrapping_add(1))
     }
 }
+
+// SAFETY: offset lies within the block base was allocated as
+pub(super) unsafe fn store_i<const B: bool>(
+    vm: V,
+    code: *const Packed,
+    pc: usize,
+    op: Packed,
+    regs: R,
+) -> usize {
+    unsafe {
+        let (base, imm, offset) = op.ri5t16();
+        (r!(regs, base).as_ptr::<u8>().add(offset as usize) as *mut Value)
+            .write(Value::from(imm as i64));
+        next!(vm, regs, code, pc.wrapping_add(1))
+    }
+}

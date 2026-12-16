@@ -1,6 +1,6 @@
 use std::alloc::Layout;
 
-use crate::{IntoVm, Value, gc::AllocType, string};
+use crate::{IntoVm, PgType, Type, Value, gc::AllocType, string};
 
 use super::Vm;
 
@@ -47,18 +47,25 @@ impl Vm<'_> {
             .expect("GC allocation failed")
     }
 
-    /// Boxes `value` as an Option, see [`crate::Type::Option`]. Every None is [`Vm::none`].
-    pub fn new_option<T: IntoVm>(&mut self, value: Option<T>) -> Value {
-        let Some(value) = value else {
-            return self.none;
-        };
-        let payload = value.into_vm(self);
-        self.option_box(1, payload)
+    /// Boxes `value` as a Result, see [`crate::Type::Result`]. Every `Err(())` is
+    /// [`Vm::void_err`].
+    pub fn new_result<T: IntoVm, E: IntoVm + PgType>(&mut self, value: Result<T, E>) -> Value {
+        match value {
+            Ok(value) => {
+                let payload = value.into_vm(self);
+                self.result_box(1, payload)
+            }
+            Err(_) if matches!(E::TYPE, Type::Void) => self.void_err,
+            Err(err) => {
+                let payload = err.into_vm(self);
+                self.result_box(0, payload)
+            }
+        }
     }
 
-    pub(super) fn option_box(&mut self, tag: u64, payload: Value) -> Value {
+    pub(super) fn result_box(&mut self, tag: u64, payload: Value) -> Value {
         let block = self
-            .alloc(AllocType::Option, Layout::new::<[u64; 2]>())
+            .alloc(AllocType::Result, Layout::new::<[u64; 2]>())
             .cast::<[u64; 2]>();
         // SAFETY: fresh allocation sized and aligned for [u64; 2]
         unsafe { block.write([tag, payload.0]) };

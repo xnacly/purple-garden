@@ -107,11 +107,12 @@ pub(crate) fn write(
         let off = buf.len() - text_off;
         buf.extend_from_slice(code);
         funcs.push((format!("jit_{name}"), off, code.len()));
-        tables.extend(
-            func_tables
-                .iter()
-                .map(|t| (format!("jit_{name}.table_{:x}", t.start), off + t.start..off + t.end)),
-        );
+        tables.extend(func_tables.iter().map(|t| {
+            (
+                format!("jit_{name}.table_{:x}", t.start),
+                off + t.start..off + t.end,
+            )
+        }));
     }
     let text_size = buf.len() - text_off;
 
@@ -168,7 +169,14 @@ pub(crate) fn write(
     // following a table needs a symbol of its own to be decoded again
     for (name, table) in &tables {
         let name_off = push_name(name);
-        sym(&mut buf, name_off, 0x11, TEXT, table.start as u64, table.len() as u64);
+        sym(
+            &mut buf,
+            name_off,
+            0x11,
+            TEXT,
+            table.start as u64,
+            table.len() as u64,
+        );
         let name_off = push_name(&format!("{name}.end"));
         sym(&mut buf, name_off, 0x10, TEXT, table.end as u64, 0);
     }

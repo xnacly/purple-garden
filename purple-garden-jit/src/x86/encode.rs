@@ -143,6 +143,12 @@ pub enum Insn {
         offset: u32,
         src: Reg,
     },
+    /// `mov qword [r{base} + offset], imm`, `imm` is sign extended to 64 bit
+    StoreMemImm {
+        base: Reg,
+        offset: u32,
+        imm: i32,
+    },
     /// `lea r{dst}, [r{base} + offset]`, `offset` is sign extended, so `-1 as u32` subtracts one
     LeaMem {
         dst: Reg,
@@ -510,6 +516,11 @@ impl Insn {
             // the register operand for all three encodings.
             Insn::LoadMem { dst, base, offset } => mem_disp(code, 0x8b, dst.0, base.0, offset),
             Insn::StoreMem { base, offset, src } => mem_disp(code, 0x89, src.0, base.0, offset),
+            // REX.W 0xc7 /0 = `mov r/m64, imm32`
+            Insn::StoreMemImm { base, offset, imm } => {
+                mem_disp(code, 0xc7, 0, base.0, offset);
+                code.extend_from_slice(&imm.to_le_bytes());
+            }
             Insn::LeaMem { dst, base, offset } => mem_disp(code, 0x8d, dst.0, base.0, offset),
             Insn::LoadMemSd { dst, base, offset } => movsd_mem(code, 0x10, dst.0, base.0, offset),
             Insn::StoreMemSd { base, offset, src } => movsd_mem(code, 0x11, src.0, base.0, offset),
@@ -1484,6 +1495,22 @@ mod tests {
             }),
             [0x48, 0x89, 0x51, 0x08]
         ); // mov [rcx+8],rdx
+        assert_eq!(
+            enc(Insn::StoreMemImm {
+                base: Reg(1),
+                offset: 8,
+                imm: -1
+            }),
+            [0x48, 0xc7, 0x41, 0x08, 0xff, 0xff, 0xff, 0xff]
+        ); // mov qword [rcx+8],-1
+        assert_eq!(
+            enc(Insn::StoreMemImm {
+                base: Reg(12),
+                offset: 0x100,
+                imm: 1
+            }),
+            [0x49, 0xc7, 0x84, 0x24, 0x00, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00]
+        ); // mov qword [r12+0x100],1
         assert_eq!(
             enc(Insn::LeaMem {
                 dst: Reg(0),

@@ -8,7 +8,7 @@ fn mandel_iter(zr:Double zi:Double cr:Double ci:Double i:Int max:Int) Int {
     match {
         i == max { max }
         zr*zr + zi*zi > 4.0 { i }
-        { mandel_iter(zr*zr - zi*zi + cr  2.0*zr*zi + ci  cr  ci  i+1  max) }
+        _ { mandel_iter(zr*zr - zi*zi + cr  2.0*zr*zi + ci  cr  ci  i+1  max) }
     }
 }
 
@@ -16,7 +16,7 @@ fn mandel_iter(zr:Double zi:Double cr:Double ci:Double i:Int max:Int) Int {
 fn slice_sum(i:Int n:Int max:Int acc:Int) Int {
     match {
         i == n { acc }
-        { slice_sum(i+1 n max acc + mandel_iter(0.0 0.0 ((i as Double) / 24000.0 - 1.5) 0.0 0 max)) }
+        _ { slice_sum(i+1 n max acc + mandel_iter(0.0 0.0 ((i as Double) / 24000.0 - 1.5) 0.0 0 max)) }
     }
 }
 

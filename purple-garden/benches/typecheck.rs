@@ -70,19 +70,18 @@ fn synth_idents() -> Vec<u8> {
 }
 
 fn synth_generic_calls() -> Vec<u8> {
-    let mut src = String::from("import \"opt\"\n");
+    let mut src = String::from("import \"result\"\n");
     for i in 0..SYNTH_LINES {
-        src.push_str(&format!("let v{i} = opt.some({i})\n"));
+        src.push_str(&format!("let v{i} = result.unwrap_or(Ok({i}) 0)\n"));
     }
     src.into_bytes()
 }
 
-/// One expression wrapped `SYNTH_DEPTH` times, so every level binds `T` to a one-deeper
-/// `Option` chain and the return type grows with the nesting
+/// One expression wrapped `SYNTH_DEPTH` times in `Ok`, so the type grows with the nesting
 fn synth_generic_deep() -> Vec<u8> {
-    let mut src = String::from("import \"opt\"\nlet v = ");
+    let mut src = String::from("let v = ");
     for _ in 0..SYNTH_DEPTH {
-        src.push_str("opt.some(");
+        src.push_str("Ok(");
     }
     src.push('1');
     for _ in 0..SYNTH_DEPTH {
@@ -174,7 +173,7 @@ fn synth_nested_match() -> Vec<u8> {
     let mut src = String::from("fn f(n:Int) Int {\n");
     for i in 0..SYNTH_DEPTH_SCOPE {
         src.push_str(&format!(
-            "let v{i} = n + {i}\nmatch {{ n == {i} {{ v0 }} {{\n"
+            "let v{i} = n + {i}\nmatch {{ n == {i} {{ v0 }} _ {{\n"
         ));
     }
     src.push_str("v0 + n");
@@ -211,7 +210,7 @@ fn synth_many_fns() -> Vec<u8> {
     let mut src = String::new();
     for i in 0..SYNTH_FNS {
         src.push_str(&format!(
-            "fn f{i}(a:Int b:Int c:Double d:Str e:Bool) Int {{ match {{ e {{ a + b }} {{ a - b }} }} }}\n"
+            "fn f{i}(a:Int b:Int c:Double d:Str e:Bool) Int {{ match {{ e {{ a + b }} _ {{ a - b }} }} }}\n"
         ));
     }
     for i in 0..SYNTH_FNS {

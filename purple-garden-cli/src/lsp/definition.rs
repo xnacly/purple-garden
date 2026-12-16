@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use purple_garden_frontend::{
     ast::{Ast, Node, NodeId},
     diagnostic::Span,
-    lex::Token,
+    lex::{self, Token},
 };
 
 use super::{analysis::DefinitionEntry, source::token_span};
@@ -61,7 +61,12 @@ impl<'src> DefinitionCollector<'src> {
                 self.node(ast, *lhs);
                 self.node(ast, *rhs);
             }
-            Node::Unary { rhs, .. } => self.node(ast, *rhs),
+            Node::Unary { rhs, .. } | Node::Try { rhs, .. } => self.node(ast, *rhs),
+            Node::Ok { value, .. } | Node::Err { value, .. } => {
+                if let Some(value) = value {
+                    self.node(ast, *value);
+                }
+            }
             Node::Array { members, .. } => {
                 for &member in *members {
                     self.node(ast, member);
@@ -69,7 +74,9 @@ impl<'src> DefinitionCollector<'src> {
             }
             Node::Let { name, rhs, .. } => {
                 self.node(ast, *rhs);
-                self.insert_local(ast, name);
+                if name.t != lex::Type::Underscore {
+                    self.insert_local(ast, name);
+                }
             }
             Node::Fn {
                 name, args, body, ..
