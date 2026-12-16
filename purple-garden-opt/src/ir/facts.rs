@@ -14,7 +14,7 @@ use purple_garden_ir::{self as ir, BinOp};
 /// b2(%v0, %v1): [%v1 nonzero]
 ///     %v5:Int = IMod %v0, %v1      // the jit skips the zero check
 /// ```
-pub fn facts<F: Allocator, S: Allocator>(fun: &mut ir::Func<'_, F>, scratch: &mut Scratch<'_, S>) {
+pub fn facts<F: Allocator, S: Allocator>(fun: &mut ir::Func<'_, F>, scratch: &Scratch<'_, S>) {
     fun.facts.clear();
     // entered at the start and by self tail calls too, a branch into it proves nothing
     let Some(entry) = fun.blocks.iter().find(|b| !b.tombstone).map(|b| b.id) else {
@@ -84,7 +84,7 @@ mod tests {
                 term: Some(term(params)),
             })
             .collect();
-        facts(&mut fun, &mut Scratch::default());
+        facts(&mut fun, &Scratch::default());
         fun
     }
 
@@ -161,7 +161,7 @@ mod tests {
     fn clears_earlier_facts() {
         let mut fun = run([to_b2, jmp_b2, ret]);
         fun.facts.set_nonzero(Id(2), 1);
-        facts(&mut fun, &mut Scratch::default());
+        facts(&mut fun, &Scratch::default());
         assert!(!fun.nonzero(Id(2), Id(1)));
     }
 }

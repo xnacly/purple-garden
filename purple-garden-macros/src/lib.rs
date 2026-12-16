@@ -7,7 +7,7 @@ mod pkg;
 /// Exports a Rust module as a Purple Garden package.
 ///
 /// Public functions in the module become Garden-callable functions and the
-/// macro adds a `PACKAGE` constant for [`purple_garden::Pg::with_lib`]. Use
+/// macro adds a `PACKAGE` constant for `purple_garden::Pg::with_lib`. Use
 /// [`pg_fn`] on individual functions when they need options such as `pure`,
 /// `specialises`, or `unsafe`.
 ///

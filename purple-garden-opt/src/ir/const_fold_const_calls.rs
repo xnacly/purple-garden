@@ -98,7 +98,11 @@ mod tests {
 
     #[test]
     fn replaces_only_calls_to_constant_functions() {
-        let consts = [None, Some(Const::Double(3.1415f64.to_bits())), None];
+        let consts = [
+            None,
+            Some(Const::Double(std::f64::consts::PI.to_bits())),
+            None,
+        ];
         let mut fun = func(3, vec![call(0, 1), call(1, 2)], 1);
 
         const_fold_const_calls(&mut fun, &consts);
@@ -107,7 +111,7 @@ mod tests {
         assert!(matches!(
             &instructions[0],
             Instr::LoadConst { dst: TypeId { id: Id(0), ty: Type::Double }, value: Const::Double(bits), .. }
-                if *bits == 3.1415f64.to_bits()
+                if *bits == std::f64::consts::PI.to_bits()
         ));
         assert!(matches!(instructions[1], Instr::Call { func: Id(2), .. }));
     }
@@ -115,7 +119,7 @@ mod tests {
     /// `fn TAU() Double { PI() * 2.0 }` only becomes constant once the call to PI is folded.
     #[test]
     fn folded_call_makes_caller_constant() {
-        let consts = [None, Some(Const::Double(3.1415f64.to_bits()))];
+        let consts = [None, Some(Const::Double(std::f64::consts::PI.to_bits()))];
         let mut tau = func(
             2,
             vec![
@@ -138,7 +142,7 @@ mod tests {
 
         assert_eq!(
             is_const_call(&tau),
-            Some(Const::Double((3.1415f64 * 2.0).to_bits()))
+            Some(Const::Double((std::f64::consts::PI * 2.0).to_bits()))
         );
     }
 }

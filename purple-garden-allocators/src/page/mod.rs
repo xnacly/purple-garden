@@ -23,13 +23,16 @@ pub struct PageAlloc {}
 /// Every non-empty allocation must start on a page and own all pages it spans.
 pub unsafe trait Pages: Allocator {}
 
+// SAFETY: Every non-empty `PageAlloc` allocation comes from its own page-aligned `mmap` mapping.
 unsafe impl Pages for PageAlloc {}
+// SAFETY: `&P` delegates directly to `P`, which upholds `Pages`.
 unsafe impl<P: Pages> Pages for &P {}
 
 fn mapped_len(layout: Layout) -> usize {
     layout.size().next_multiple_of(mmap::page_size())
 }
 
+// SAFETY: Each non-empty allocation is a distinct anonymous `mmap` region sized and aligned for `layout` until `deallocate` unmaps it.
 unsafe impl Allocator for PageAlloc {
     fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
         if layout.size() == 0 {

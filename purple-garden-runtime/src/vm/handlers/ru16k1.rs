@@ -9,6 +9,7 @@ pub(super) unsafe fn native<const B: bool>(
     op: Packed,
     regs: R,
 ) -> usize {
+    // SAFETY: caller upholds dispatch invariants (see handlers/mod.rs)
     unsafe {
         let vm = &mut *vm;
         let (base, idx, returns_double) = op.ru16k1();
@@ -103,7 +104,7 @@ macro_rules! enter_native {
 
 enter_native! {
     /// Calls the native function `target` from the interpreter. Native functions take argument i
-    /// in `rsi, rdx, rcx, r8, r9, r10`[i] or `xmm0..xmm5`[i] by type and return in `rax`, this
+    /// in `[rsi, rdx, rcx, r8, r9, r10][i]` or `xmm0..xmm5[i]` by type and return in `rax`, this
     /// loads `r0..r5` of the current register window into both and stores `rax` into `r0`, see [`enter_native_double`]
     /// for Double results.
     ///
@@ -239,7 +240,8 @@ mod tests {
         let vm = (&mut vm as *mut Vm).cast();
         // SAFETY: vm outlives the call, targets keep rbx or abort
         assert_eq!(unsafe { keeps_callee_saved(vm, clobbers_and_aborts) }, 1);
-        // native code can be entered again after an abort
-        assert_eq!(unsafe { keeps_callee_saved(vm, clobbers_and_returns) }, 1);
+        // SAFETY: native code can be entered again after an abort; vm outlives the call
+        let ret = unsafe { keeps_callee_saved(vm, clobbers_and_returns) };
+        assert_eq!(ret, 1);
     }
 }

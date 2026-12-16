@@ -450,7 +450,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 let name = tok.text(ast.src);
                 let field_offset =
                     offset + ty.field_offset(name).expect("record field was typechecked") as u32;
-                let field_ty = self.types.get(ast.value_id(*value)).cloned().unwrap();
+                let field_ty = self.types.get(ast.value_id(*value)).copied().unwrap();
                 self.lower_node_into(ast, *value, &field_ty, base, field_offset, tok.start)?;
             }
 
@@ -544,8 +544,8 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
             Node::Field { id, target, name } => {
                 let base = self.lower_node(ast, *target)?.unwrap();
                 let target_value_id = ast.value_id(*target);
-                let target_type = self.types.get(target_value_id).cloned().unwrap();
-                let ty = self.types.get(*id).cloned().unwrap();
+                let target_type = self.types.get(target_value_id).copied().unwrap();
+                let ty = self.types.get(*id).copied().unwrap();
 
                 let ptype::Type::Record(_) = target_type else {
                     unreachable!();
@@ -566,7 +566,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
             } => {
                 let span = src.start;
                 let ptype::Type::Array(element) =
-                    self.types.get(ast.value_id(*target)).cloned().unwrap()
+                    self.types.get(ast.value_id(*target)).copied().unwrap()
                 else {
                     unreachable!("the typechecker only lets arrays be indexed");
                 };
@@ -592,7 +592,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 if matches!(op.t, Type::Ampersand | Type::Pipe) {
                     return self.lower_short_circuit(ast, op, *lhs, *rhs);
                 }
-                let src_type = self.types.get(ast.value_id(*lhs)).cloned().unwrap();
+                let src_type = self.types.get(ast.value_id(*lhs)).copied().unwrap();
                 let span = op.start;
 
                 let Some(lhs) = self.lower_node(ast, *lhs)? else {
@@ -608,7 +608,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 let dst_id = self.ctx.func.new_id();
                 let dst = TypeId {
                     id: dst_id,
-                    ty: self.types.get(*id).cloned().unwrap(),
+                    ty: self.types.get(*id).copied().unwrap(),
                 };
 
                 // `a != b` is `(a == b) == false`, its == is lowered as for `a == b`
@@ -691,7 +691,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 Some(dst_id)
             }
             Node::Unary { op, rhs, .. } => {
-                let inner_ty = self.types.get(ast.value_id(*rhs)).cloned().unwrap();
+                let inner_ty = self.types.get(ast.value_id(*rhs)).copied().unwrap();
                 let span = op.start;
                 let Some(rhs_id) = self.lower_node(ast, *rhs)? else {
                     unreachable!()
@@ -784,7 +784,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     let ty = self
                         .types
                         .get(Node::arg_id(fn_value_id, i))
-                        .cloned()
+                        .copied()
                         .unwrap();
                     self.ctx.func.params.push(TypeId { id, ty });
                 }
@@ -899,7 +899,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                         dst.ty = self
                             .types
                             .get(*id)
-                            .cloned()
+                            .copied()
                             .expect("typechecker should have typed the call");
                         let span = name.start;
                         match fun.intrinsic {
@@ -946,7 +946,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                         };
                         let inner_name = name.text(ast.src);
 
-                        let Some((target_id, ret)) = self.func_name_to_id.get(inner_name).cloned()
+                        let Some((target_id, ret)) = self.func_name_to_id.get(inner_name).copied()
                         else {
                             return Err(Diagnostic::at_token(
                                 format!("Undefined function `{inner_name}`"),
@@ -999,7 +999,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
             }
             Node::Extern { .. } => None,
             Node::Ok { id, src, value, .. } | Node::Err { id, src, value, .. } => {
-                let Some(ty) = self.types.get(*id).cloned() else {
+                let Some(ty) = self.types.get(*id).copied() else {
                     unreachable!();
                 };
 
@@ -1066,7 +1066,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
 
                 // there is no caller to hand the Err to at the top level
                 if self.ctx.func.id == Id(0) {
-                    let Some(ty) = self.types.get(*id).cloned() else {
+                    let Some(ty) = self.types.get(*id).copied() else {
                         unreachable!();
                     };
                     let dst = self.ctx.func.new_id();
@@ -1114,7 +1114,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
 
                 let ok_box = self.ctx.func.new_id();
                 self.enter_block(ok, &values, Some(ok_box));
-                let Some(ty) = self.types.get(*id).cloned() else {
+                let Some(ty) = self.types.get(*id).copied() else {
                     unreachable!();
                 };
                 // we have nothing fetch and hand back, its Result<Void,E> :O
@@ -1136,7 +1136,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 let src_ty = self
                     .types
                     .get(ast.value_id(*lhs))
-                    .cloned()
+                    .copied()
                     .expect("typechecker should have typed the cast's lhs");
 
                 let Some(from_id) = self.lower_node(ast, *lhs)? else {
@@ -1257,7 +1257,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
             Node::Array {
                 id, src, members, ..
             } => {
-                let Some(ty) = self.types.get(*id).cloned() else {
+                let Some(ty) = self.types.get(*id).copied() else {
                     unreachable!();
                 };
 
@@ -1303,7 +1303,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
             Node::Record {
                 id, src, fields, ..
             } => {
-                let Some(record_ty) = self.types.get(*id).cloned() else {
+                let Some(record_ty) = self.types.get(*id).copied() else {
                     unreachable!();
                 };
                 let layout = record_ty.layout();
@@ -1324,7 +1324,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                         .field_offset(name)
                         .expect("record field was typechecked")
                         as u32;
-                    let field_ty = self.types.get(ast.value_id(*value)).cloned().unwrap();
+                    let field_ty = self.types.get(ast.value_id(*value)).copied().unwrap();
                     self.lower_node_into(ast, *value, &field_ty, base, offset, tok.start)?;
                 }
                 let id = self.held(base);
@@ -1335,7 +1335,7 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
         })
     }
 
-    /// Lower [ast] using a type map produced by the typechecker.
+    /// Lower `ast` using a type map produced by the typechecker.
     ///
     /// The entry point is always `entry`.
     /// The IR is allocated in `ir`.

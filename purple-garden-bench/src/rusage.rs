@@ -13,10 +13,10 @@ pub fn peak_rss_mb(cmd: &[String], env: &[(&str, &str)]) -> Result<f64, String> 
         .map_err(|e| format!("{}: {e}", cmd[0]))?;
     let pid = child.id() as libc::pid_t;
     let mut status = 0i32;
-    // SAFETY: `rusage` is plain data. wait4 fills it for the child we just
-    // spawned and reaps it; std's `Child` does not wait on drop, so there is
-    // no double reap.
+    // SAFETY: `rusage` is plain data and valid when zero-initialized.
     let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
+    // SAFETY: `pid` is the child we just spawned and `status`/`usage` are valid writable pointers;
+    // std's `Child` does not wait on drop, so there is no double reap.
     let rc = unsafe { libc::wait4(pid, &mut status, 0, &mut usage) };
     drop(child);
     if rc < 0 {

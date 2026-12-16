@@ -225,7 +225,7 @@ pub enum Node<'src, 'ast> {
     /// String|Double|Integer|True|False
     Atom { id: usize, raw: Token<'src> },
 
-    /// <identifier>
+    /// `<identifier>`
     Ident {
         id: usize,
         name: Token<'src>,
@@ -234,7 +234,7 @@ pub enum Node<'src, 'ast> {
         binding: Option<usize>,
     },
 
-    /// <lhs> <op> <rhs>
+    /// `<lhs> <op> <rhs>`
     Bin {
         id: usize,
         op: Token<'src>,
@@ -242,14 +242,14 @@ pub enum Node<'src, 'ast> {
         rhs: NodeId,
     },
 
-    /// <op> <rhs>
+    /// `<op> <rhs>`
     Unary {
         id: usize,
         op: Token<'src>,
         rhs: NodeId,
     },
 
-    /// let <name> = <rhs>, the bound value's id is [`Node::bound_id`]
+    /// `let <name> = <rhs>`, the bound value's id is [`Node::bound_id`]
     Let {
         id: usize,
         docs: &'ast [Token<'src>],
@@ -257,24 +257,28 @@ pub enum Node<'src, 'ast> {
         rhs: NodeId,
     },
 
-    /// fn <name>(<arg0:type0> <arg1:type1>) <`return_type`> {
+    /// ```text
+    /// fn <name>(<arg0:type0> <arg1:type1>) <return_type> {
     ///     <body>
     /// }
+    /// ```
     Fn {
         id: usize,
         docs: &'ast [Token<'src>],
         name: Token<'src>,
-        /// (<identifier>, <type>), the i-th arg's value id is `id + 1 + i`
+        /// `(<identifier>, <type>)`, the i-th arg's value id is `id + 1 + i`
         args: &'ast [(Token<'src>, TypeExprId)],
         return_type: TypeExprId,
         body: &'ast [NodeId],
     },
 
+    /// ```text
     /// match {
     ///    <condition> <body>
     ///    <condition> <body>
     ///    _ <body>
     /// }
+    /// ```
     Match {
         id: usize,
         /// byte offset of the `match` keyword
@@ -286,7 +290,7 @@ pub enum Node<'src, 'ast> {
         close: u32,
     },
 
-    /// <target>(<args>)
+    /// `<target>(<args>)`
     Call {
         id: usize,
         target: NodeId,
@@ -295,14 +299,14 @@ pub enum Node<'src, 'ast> {
         close: u32,
     },
 
-    /// <target>.<name>
+    /// `<target>.<name>`
     Field {
         id: usize,
         target: NodeId,
         name: Token<'src>,
     },
 
-    /// <target>.[<index>], `src` is the `[`
+    /// `<target>.[<index>]`, `src` is the `[`
     Index {
         id: usize,
         src: Token<'src>,
@@ -312,7 +316,7 @@ pub enum Node<'src, 'ast> {
         close: u32,
     },
 
-    /// Ok(<value>), `value` is `None` for `Ok()`
+    /// `Ok(<value>)`, `value` is `None` for `Ok()`
     Ok {
         id: usize,
         src: Token<'src>,
@@ -321,7 +325,7 @@ pub enum Node<'src, 'ast> {
         close: u32,
     },
 
-    /// Err(<value>), `value` is `None` for `Err()`
+    /// `Err(<value>)`, `value` is `None` for `Err()`
     Err {
         id: usize,
         src: Token<'src>,
@@ -330,14 +334,14 @@ pub enum Node<'src, 'ast> {
         close: u32,
     },
 
-    /// try <rhs>
+    /// `try <rhs>`
     Try {
         id: usize,
         src: Token<'src>,
         rhs: NodeId,
     },
 
-    /// <lhs> as <rhs>
+    /// `<lhs> as <rhs>`
     Cast {
         id: usize,
         src: Token<'src>,
@@ -345,7 +349,7 @@ pub enum Node<'src, 'ast> {
         rhs: TypeExprId,
     },
 
-    /// import ("<pkg name>" "<pkg name>")
+    /// `import ("<pkg name>" "<pkg name>")`
     Import {
         id: usize,
         src: Token<'src>,
@@ -353,7 +357,7 @@ pub enum Node<'src, 'ast> {
         pkgs: &'ast [Token<'src>],
     },
 
-    /// extern "<pkg name>" { fn <name>(<arg0:type0>) <return_type> }
+    /// `extern "<pkg name>" { fn <name>(<arg0:type0>) <return_type> }`
     Extern {
         id: usize,
         src: Token<'src>,
@@ -362,7 +366,7 @@ pub enum Node<'src, 'ast> {
         fns: &'ast [ExternFn<'src, 'ast>],
     },
 
-    /// { <field> <value> }
+    /// `{ <field> <value> }`
     Record {
         id: usize,
         src: Token<'src>,
@@ -371,7 +375,7 @@ pub enum Node<'src, 'ast> {
         close: u32,
     },
 
-    /// [<member>]
+    /// `[<member>]`
     Array {
         id: usize,
         src: Token<'src>,
@@ -431,7 +435,7 @@ impl Node<'_, '_> {
 pub enum TypeExpr<'src, 'ast> {
     Atom(Token<'src>),
     Foreign(Token<'src>),
-    /// Result<ok> or Result<ok err>, `err` is `None` for the former, which means `Void`
+    /// `Result<ok>` or `Result<ok err>`, `err` is `None` for the former, which means `Void`
     Result {
         ok: TypeExprId,
         err: Option<TypeExprId>,

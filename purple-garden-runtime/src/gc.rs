@@ -42,7 +42,7 @@ impl AllocType {
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// Per allocation metadata, filling the [`METADATA_SIZE`] bytes directly below
+/// Per allocation metadata, filling the [`Metadata::METADATA_SIZE`] bytes directly below
 /// every payload:
 ///
 /// ```text
@@ -69,10 +69,10 @@ impl Metadata {
     pub const METADATA_ALIGN: usize = std::mem::align_of::<Metadata>();
     pub const PAYLOAD_ALIGN: usize = std::mem::align_of::<u64>();
 
-    /// Bits 0..2 of [`Metadata::flags`]: [`AllocType`] discriminant.
+    /// Bits 0..2 of `Metadata::flags`: [`AllocType`] discriminant.
     pub const TYPE_MASK: u8 = 0b111;
 
-    /// Bits 3..7 of [`Metadata::flags`]: collector state. Only [`MARKED_FLAG`] is
+    /// Bits 3..7 of `Metadata::flags`: collector state. Only [`Metadata::MARKED_FLAG`] is
     /// assigned so far.
     pub const GCINFO_SHIFT: u32 = 3;
     pub const GCINFO_MASK: u8 = 0b1_1111;
@@ -365,7 +365,7 @@ mod tests {
         gc.grow(layout(oversized, 8)).expect("mmap a larger page");
 
         let payload = alloc_fast(&mut gc, AllocType::Array, oversized, 8).expect("fresh page fits");
-        assert_eq!(payload.as_ptr() as usize % PAYLOAD_ALIGN, 0);
+        assert_eq!(payload.as_ptr() as usize % Metadata::PAYLOAD_ALIGN, 0);
         assert_eq!(
             // SAFETY: alloc_fast wrote the header below every payload
             unsafe { Metadata::from_payload(payload) },

@@ -1,3 +1,5 @@
+use std::fmt::Write as _;
+
 use purple_garden_allocators::metric::{MetricAlloc, Metrics};
 
 #[derive(Debug, Default)]
@@ -56,8 +58,9 @@ impl<A> Phases<MetricAlloc<A>> {
             "phase", "allocs", "frees", "resizes", "bytes", "peak live"
         );
         for (name, m) in rows.iter().chain([&("total", total)]) {
-            out += &format!(
-                "{:<12} {:>9} {:>9} {:>9} {:>10} {:>10}\n",
+            let _ = writeln!(
+                out,
+                "{:<12} {:>9} {:>9} {:>9} {:>10} {:>10}",
                 name,
                 m.allocs,
                 m.frees,

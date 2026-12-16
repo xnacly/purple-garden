@@ -8,6 +8,7 @@ pub(super) unsafe fn load_g<const B: bool>(
     op: Packed,
     regs: R,
 ) -> usize {
+    // SAFETY: caller upholds dispatch invariants (see handlers/mod.rs)
     unsafe {
         let (dst, idx) = op.ru21();
         r_mut!(regs, dst) = *(*vm).globals.as_ptr().add(idx as usize);
@@ -23,6 +24,7 @@ pub(super) unsafe fn store_slot<const B: bool>(
     op: Packed,
     regs: R,
 ) -> usize {
+    // SAFETY: caller upholds dispatch invariants (see handlers/mod.rs)
     unsafe {
         let (src, slot) = op.ru21();
         *(*vm).floor.add(slot as usize) = *r!(regs, src);
@@ -38,6 +40,7 @@ pub(super) unsafe fn load_slot<const B: bool>(
     op: Packed,
     regs: R,
 ) -> usize {
+    // SAFETY: caller upholds dispatch invariants (see handlers/mod.rs)
     unsafe {
         let (dst, slot) = op.ru21();
         r_mut!(regs, dst) = *(*vm).floor.add(slot as usize);
@@ -52,6 +55,7 @@ pub(super) unsafe fn assert<const B: bool>(
     op: Packed,
     regs: R,
 ) -> usize {
+    // SAFETY: caller upholds dispatch invariants (see handlers/mod.rs)
     unsafe {
         let (cond, check) = op.ru21();
         trap_if!(
@@ -70,6 +74,7 @@ pub(super) unsafe fn call<const B: bool>(
     op: Packed,
     regs: R,
 ) -> usize {
+    // SAFETY: caller upholds dispatch invariants (see handlers/mod.rs)
     unsafe {
         let vm = &mut *vm;
         let (base, func) = op.ru21();
@@ -105,6 +110,7 @@ pub(super) unsafe fn tail_win<const B: bool>(
     op: Packed,
     regs: R,
 ) -> usize {
+    // SAFETY: caller upholds dispatch invariants (see handlers/mod.rs)
     unsafe {
         let vm = &mut *vm;
         let (base, func) = op.ru21();

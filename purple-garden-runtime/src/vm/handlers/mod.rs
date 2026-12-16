@@ -1,6 +1,15 @@
 //! Threaded dispatch: each handler ends by tail calling the next op's handler, so every handler
 //! owns its indirect jump. Handlers live in the module named after the [`Packed`] class they
 //! decode.
+//!
+//! # Dispatch Invariants
+//!
+//! Every handler is only entered from [`enter`] (or tail-called by another handler) with:
+//! - `vm` pointing to a uniquely borrowed, live [`Vm`] whose `frame`/`floor`/stacks are valid,
+//! - `regs` pointing to `r0` of the current register window with room for all encoded register
+//!   indices in the validated bytecode,
+//! - `code` pointing to a valid bytecode buffer terminated by a halting/returning op and `pc`
+//!   in bounds of `code`.
 
 use super::*;
 
@@ -148,6 +157,7 @@ pub(super) unsafe fn enter<const B: bool>(
     code: *const Packed,
     pc: usize,
 ) -> Result<usize, Anomaly> {
+    // SAFETY: caller upholds dispatch invariants (see module docs)
     unsafe {
         let op = *code.add(pc);
         let pc = (Handlers::<B>::TABLE[op.tag() as usize])(vm, code, pc, op, regs);
@@ -156,6 +166,7 @@ pub(super) unsafe fn enter<const B: bool>(
 }
 
 unsafe fn ret<const B: bool>(vm: V, code: *const Packed, _pc: usize, op: Packed, regs: R) -> usize {
+    // SAFETY: caller upholds dispatch invariants (see module docs)
     unsafe {
         let src = op.r();
         if src != 0 {
@@ -190,5 +201,6 @@ unsafe fn halt<const B: bool>(
 }
 
 unsafe fn nop<const B: bool>(vm: V, code: *const Packed, pc: usize, _op: Packed, regs: R) -> usize {
+    // SAFETY: caller upholds dispatch invariants (see module docs)
     unsafe { next!(vm, regs, code, pc.wrapping_add(1)) }
 }

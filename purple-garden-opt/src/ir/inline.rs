@@ -65,8 +65,9 @@ pub fn inline<'c, 'f: 'c, F: Allocator + 'c, S: Allocator>(
                 ii += 1;
                 continue;
             };
+            let func = *func;
             let Some((target, (block, ret))) =
-                callee(*func).and_then(|f| Some((f, single_block(f)?)))
+                callee(func).and_then(|f| Some((f, single_block(f)?)))
             else {
                 ii += 1;
                 continue;

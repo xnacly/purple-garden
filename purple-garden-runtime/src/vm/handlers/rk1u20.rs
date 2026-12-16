@@ -8,6 +8,7 @@ pub(super) unsafe fn switch<const B: bool>(
     op: Packed,
     regs: R,
 ) -> usize {
+    // SAFETY: caller upholds dispatch invariants (see handlers/mod.rs)
     unsafe {
         let (subject, kind, table) = op.rk1u20();
         let table = &*(*vm).switch_tables.as_ptr().add(table as usize);

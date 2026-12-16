@@ -80,9 +80,9 @@ pub fn ir<'f, F: Arena + Clone + 'f, S: Allocator>(
         // ret-only join into the branch and leave the join alive. Before
         // tailcall, so a Call-then-Jump-to-Ret-join pattern becomes a direct
         // Return that tailcall then picks up as Pattern A.
-        ir::ret_inline(fun, &mut scratch);
+        ir::ret_inline(fun, &scratch);
         // Order: after ret_inline, which turns the arms' jumps to the join into returns.
-        ir::switch_lookup(fun, &mut scratch);
+        ir::switch_lookup(fun, &scratch);
         ir::indirect_jump(fun);
         ir::tailcall(fun);
         ir::addrof_fold(fun, &mut scratch);
@@ -95,7 +95,7 @@ pub fn ir<'f, F: Arena + Clone + 'f, S: Allocator>(
         ir::dce(fun, &mut scratch);
 
         // Order: after every rewrite, nothing may change the IR once its facts are recorded
-        ir::facts(fun, &mut scratch);
+        ir::facts(fun, &scratch);
 
         // Order: after the whole pipeline of a function, check if the return value of the function
         // it processed is constant

@@ -7,6 +7,7 @@ pub(super) unsafe fn idx<const B: bool>(
     op: Packed,
     regs: R,
 ) -> usize {
+    // SAFETY: caller upholds dispatch invariants (see handlers/mod.rs)
     unsafe {
         let (dst, target, idx, stride) = op.rrri11();
         let idx = r!(regs, idx).as_int();

@@ -18,7 +18,7 @@ use purple_garden_ir::{self as ir, Const, Id, Instr, Terminator, TypeId};
 /// ```
 pub fn switch_lookup<F: Allocator, S: Allocator>(
     fun: &mut ir::Func<'_, F>,
-    scratch: &mut super::Scratch<'_, S>,
+    scratch: &super::Scratch<'_, S>,
 ) {
     let alloc = scratch.alloc();
     let preds = super::predecessor_counts(fun, alloc);
@@ -179,7 +179,7 @@ mod tests {
     #[test]
     fn looks_up_arms_returning_constants() {
         let mut fun = switch(&[3, 7, 9]);
-        switch_lookup(&mut fun, &mut super::super::Scratch::default());
+        switch_lookup(&mut fun, &super::super::Scratch::default());
 
         let Some(Instr::Lookup {
             dst,
@@ -215,7 +215,7 @@ mod tests {
     fn leaves_an_arm_doing_more_than_returning_a_constant() {
         let mut fun = switch(&[3, 7, 9]);
         fun.blocks[2].instructions.insert(0, load(200, 42));
-        switch_lookup(&mut fun, &mut super::super::Scratch::default());
+        switch_lookup(&mut fun, &super::super::Scratch::default());
 
         assert!(matches!(
             fun.blocks[0].term,

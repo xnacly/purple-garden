@@ -3,6 +3,7 @@
 
 use std::{
     collections::BTreeMap,
+    fmt::Write as _,
     fs,
     io::Write as _,
     path::Path,
@@ -106,7 +107,8 @@ impl Report {
     pub fn render_table(&self) -> String {
         let mut s = String::new();
         s += "## purple-garden cross-language benchmarks\n\n";
-        s += &format!(
+        let _ = write!(
+            s,
             "commit `{}` ({}{}) · {} · {} runs, {} warmup\n\n",
             self.sha,
             self.date,
@@ -120,7 +122,7 @@ impl Report {
             self.warmup
         );
         for (name, ver) in &self.runtimes {
-            s += &format!("- `{name}`: {ver}\n");
+            let _ = writeln!(s, "- `{name}`: {ver}");
         }
         s += "\n| workload | runtime | mean ms | ± σ | min ms | cpu ms | peak MiB | relative |\n";
         s += "|---|---|---:|---:|---:|---:|---:|---:|\n";
@@ -138,8 +140,9 @@ impl Report {
                     .memory_mb
                     .map(|v| format!("{v:.1}"))
                     .unwrap_or_else(|| "–".into());
-                s += &format!(
-                    "| {w} | {} | {:.2} | {:.2} | {:.2} | {:.2} | {mem} | {:.2}× |\n",
+                let _ = writeln!(
+                    s,
+                    "| {w} | {} | {:.2} | {:.2} | {:.2} | {:.2} | {mem} | {:.2}× |",
                     m.runtime,
                     m.time_ms.mean,
                     m.time_ms.stddev,

@@ -38,7 +38,7 @@ pub struct StackAlloc<'buf> {
     _buf: PhantomData<&'buf mut [MaybeUninit<u8>]>,
 }
 
-// It holds the only borrow of its buffer, so it can move to another thread.
+// SAFETY: It holds the only borrow of its buffer, so it can move to another thread.
 unsafe impl Send for StackAlloc<'_> {}
 
 impl<'buf> StackAlloc<'buf> {
@@ -176,6 +176,7 @@ impl<'buf> StackAlloc<'buf> {
 
 /// `&StackAlloc` comes with it, through core's `impl Allocator for &A`, for
 /// collections sharing one stack; `Vec<T, StackAlloc>` owns its own.
+// SAFETY: Hands out disjoint, properly aligned slices from its exclusively borrowed buffer until freed/reset.
 unsafe impl Allocator for StackAlloc<'_> {
     fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
         let base = self.block.as_ptr() as usize;

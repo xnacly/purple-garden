@@ -41,8 +41,18 @@ jobs:
       # downloading an unused stable toolchain first.
       - uses: dtolnay/rust-toolchain@nightly
         if: steps.changes.outputs.changed == 'true'
+        with:
+          components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
         if: steps.changes.outputs.changed == 'true'
+      - run: cargo fmt --all -- --check
+        if: steps.changes.outputs.changed == 'true'
+      - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+        if: steps.changes.outputs.changed == 'true'
+      - run: cargo doc --workspace --no-deps --locked
+        if: steps.changes.outputs.changed == 'true'
+        env:
+          RUSTDOCFLAGS: -D warnings
       - run: cargo build --workspace --all-targets --locked
         if: steps.changes.outputs.changed == 'true'
       - run: cargo test --workspace --locked

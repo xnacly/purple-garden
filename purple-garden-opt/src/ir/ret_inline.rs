@@ -25,7 +25,7 @@ fn returned_param<F: Allocator>(fun: &ir::Func<'_, F>, id: ir::Id) -> Option<usi
 /// place the result in r0 instead of routing through a join-block param.
 pub fn ret_inline<F: Allocator, S: Allocator>(
     fun: &mut ir::Func<'_, F>,
-    scratch: &mut super::Scratch<'_, S>,
+    scratch: &super::Scratch<'_, S>,
 ) {
     let alloc = scratch.alloc();
     let mut rewrites: Vec<(usize, ir::Id, u32), _> = Vec::new_in(alloc);
@@ -116,7 +116,7 @@ mod tests {
             },
         ];
 
-        ret_inline(&mut fun, &mut super::super::Scratch::default());
+        ret_inline(&mut fun, &super::super::Scratch::default());
 
         assert!(
             matches!(
@@ -213,7 +213,7 @@ mod tests {
             },
         ];
 
-        ret_inline(&mut fun, &mut super::super::Scratch::default());
+        ret_inline(&mut fun, &super::super::Scratch::default());
 
         assert!(
             matches!(&fun.blocks[1].term, Some(Terminator::Return { value: Some(v), .. }) if v.0 == 1)
@@ -269,7 +269,7 @@ mod tests {
             },
         ];
 
-        ret_inline(&mut fun, &mut super::super::Scratch::default());
+        ret_inline(&mut fun, &super::super::Scratch::default());
 
         assert!(
             matches!(
@@ -327,7 +327,7 @@ mod tests {
             },
         ];
 
-        ret_inline(&mut fun, &mut super::super::Scratch::default());
+        ret_inline(&mut fun, &super::super::Scratch::default());
 
         assert!(matches!(&fun.blocks[0].term, Some(Terminator::Jump { .. })));
         assert!(!fun.blocks[1].tombstone);
@@ -429,7 +429,7 @@ mod tests {
             },
         ];
 
-        ret_inline(&mut fun, &mut super::super::Scratch::default());
+        ret_inline(&mut fun, &super::super::Scratch::default());
 
         assert!(
             matches!(&fun.blocks[1].term, Some(Terminator::Return { value: Some(v), .. }) if v.0 == 2)
@@ -501,7 +501,7 @@ mod tests {
             },
         ];
 
-        ret_inline(&mut fun, &mut super::super::Scratch::default());
+        ret_inline(&mut fun, &super::super::Scratch::default());
 
         assert!(
             matches!(&fun.blocks[0].term, Some(Terminator::Return { value: Some(v), .. }) if v.0 == 0)

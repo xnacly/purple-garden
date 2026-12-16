@@ -46,3 +46,6 @@ harness = false
 [[bench]]
 name = "typecheck"
 harness = false
+
+[lints]
+workspace = true

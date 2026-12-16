@@ -13,3 +13,6 @@ purple-garden-jit = { path = "../purple-garden-jit" }
 purple-garden-runtime = { path = "../purple-garden-runtime" }
 purple-garden-shared = { path = "../purple-garden-shared" }
 purple-garden-std = { path = "../purple-garden-std" }
+
+[lints]
+workspace = true

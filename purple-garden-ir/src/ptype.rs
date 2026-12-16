@@ -54,7 +54,7 @@ pub enum Type<'t> {
     /// - Bool: 2 for Err, 0 and 1 for Ok
     /// - Int and Double have no value to spare and stay Tagged, NaN for Err is out since NaN is a
     ///   valid Double
-    /// - a niche needs a spare value in the inner representation: Result<Result<Str>> can't use
+    /// - a niche needs a spare value in the inner representation: `Result<Result<Str>>` can't use
     ///   nullptr twice, so the outer Result stays Tagged with the inner word, possibly 0, as payload
     Result(&'t Type<'t>, &'t Type<'t>),
     /// Arrays are pointer-sized values. The heap payload behind an `Array<T>`
@@ -82,8 +82,8 @@ pub enum Type<'t> {
     Record(&'t [Field<'t>]),
     /// Foreign type for handling opaque rust data feed into the vm runtime
     ///
-    /// which is useful for something like Foreign<counter> vs
-    /// Foreign<player> in the typesystem, meaning functions defined on the former can not be
+    /// which is useful for something like `Foreign<counter>` vs
+    /// `Foreign<player>` in the typesystem, meaning functions defined on the former can not be
     /// called on the latter, resulting in a type error
     Foreign(&'t str),
     /// The address of a T inside a heap object, such as an array element's. Only the lowering

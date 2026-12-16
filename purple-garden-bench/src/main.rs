@@ -25,9 +25,7 @@ use crate::{
 };
 
 #[derive(Parser)]
-#[command(
-    about = "Benchmark purple-garden against JavaScriptCore (bun) and LuaJIT with hyperfine"
-)]
+#[command(about = "Benchmark purple-garden against JavaScriptCore (bun) and LuaJIT with hyperfine")]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
@@ -75,9 +73,7 @@ pub struct RunArgs {
 fn main() {
     let result = match Cli::parse().cmd {
         Cmd::Run(args) => run(&args),
-        Cmd::Index { dir } => {
-            report::write_index(&dir).map(|n| eprintln!("indexed {n} reports"))
-        }
+        Cmd::Index { dir } => report::write_index(&dir).map(|n| eprintln!("indexed {n} reports")),
     };
     if let Err(e) = result {
         eprintln!("error: {e}");
@@ -131,11 +127,7 @@ fn run(args: &RunArgs) -> Result<(), String> {
 
 /// Time one workload on every runtime it is ported to with hyperfine, then
 /// measure peak RSS with one extra run per runtime.
-fn measure(
-    w: &Workload,
-    runtimes: &[Runtime],
-    args: &RunArgs,
-) -> Result<Vec<Measurement>, String> {
+fn measure(w: &Workload, runtimes: &[Runtime], args: &RunArgs) -> Result<Vec<Measurement>, String> {
     let mut measured = hyperfine::measure(w, &w.ported(runtimes), args.runs, args.warmup)?;
     if !args.no_memory {
         for m in &mut measured {

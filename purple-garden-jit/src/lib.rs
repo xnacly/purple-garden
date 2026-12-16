@@ -54,6 +54,13 @@ use std::{
 /// Entry points of the functions already compiled natively, in any allocator.
 pub type Natives<A> = HashMap<ir::Id, BuiltinFn, RandomState, A>;
 
+/// Read-only module-level tables shared across lowered instructions.
+pub(crate) struct CompileEnv<'a, 'ir, N: Allocator> {
+    pub(crate) globals: &'a HashMap<ir::Const<'ir>, u32, FxBuildHasher>,
+    pub(crate) strings: &'a [Value],
+    pub(crate) natives: &'a Natives<N>,
+}
+
 /// Reusable JIT codegen state, every buffer lives in the scratch allocator `S`.
 #[derive(Debug, Clone)]
 pub struct Jit<S: Allocator + Clone = Global> {
@@ -123,9 +130,11 @@ impl<S: Allocator + Clone> Jit<S> {
             func,
             &mut self.code,
             liveness,
-            globals,
-            strings,
-            natives,
+            CompileEnv {
+                globals,
+                strings,
+                natives,
+            },
             at,
             &mut self.regalloc,
             &mut self.scratch,
@@ -1086,15 +1095,7 @@ mod tests_x86 {
 
     /// `fn callee(a:<ty>) <ty> { a <op> rhs }` with the constant `rhs`.
     fn unary_func(id: u32, ty: Type<'static>, op: BinOp, rhs: Const<'static>) -> Func<'static> {
-        let mut func = Func::new(
-            "callee",
-            Id(id),
-            vec![TypeId {
-                id: Id(0),
-                ty: ty.clone(),
-            }],
-            Some(ty.clone()),
-        );
+        let mut func = Func::new("callee", Id(id), vec![TypeId { id: Id(0), ty }], Some(ty));
         let params = func.intern_params([Id(0)]);
         func.blocks.push(Block {
             tombstone: false,
@@ -1102,10 +1103,7 @@ mod tests_x86 {
             params,
             instructions: vec![
                 Instr::LoadConst {
-                    dst: TypeId {
-                        id: Id(1),
-                        ty: ty.clone(),
-                    },
+                    dst: TypeId { id: Id(1), ty },
                     value: rhs,
                     span: 0,
                 },
@@ -1528,7 +1526,7 @@ mod tests_x86 {
             Id(0),
             vec![TypeId {
                 id: Id(0),
-                ty: record_ty.clone(),
+                ty: record_ty,
             }],
             Some(Type::Int),
         );
@@ -1677,7 +1675,7 @@ mod tests_x86 {
             Id(0),
             vec![TypeId {
                 id: Id(0),
-                ty: record_ty.clone(),
+                ty: record_ty,
             }],
             Some(Type::Int),
         );
@@ -1719,7 +1717,7 @@ mod tests_x86 {
         let _ = record_ty;
     }
 
-    /// `fn f() Double { 3.1415 }`: the bits are staged through rax into xmm0,
+    /// `fn f() Double { PI }`: the bits are staged through rax into xmm0,
     /// where the double is returned.
     #[test]
     fn compiles_double_const_returning_function() {
@@ -1732,7 +1730,7 @@ mod tests_x86 {
                     id: Id(0),
                     ty: Type::Double,
                 },
-                value: Const::Double(3.1415f64.to_bits()),
+                value: Const::Double(std::f64::consts::PI.to_bits()),
                 span: 0,
             }],
             params: EMPTY_PARAMS,
@@ -1745,13 +1743,13 @@ mod tests_x86 {
         let mut jit = Jit::new();
         jit.compile_func(&func).expect("jit function");
         let mut expected = vec![0x48, 0xb8]; // movabs rax, bits
-        expected.extend_from_slice(&3.1415f64.to_bits().to_le_bytes());
+        expected.extend_from_slice(&std::f64::consts::PI.to_bits().to_le_bytes());
         expected.extend_from_slice(&[
             0xc4, 0xe1, 0xf9, 0x6e, 0xc0, // vmovq xmm0, rax
             0xc3,
         ]);
         assert_eq!(jit.code(), expected);
-        assert_eq!(run_double(jit.code(), [0, 0, 0]), 3.1415);
+        assert_eq!(run_double(jit.code(), [0, 0, 0]), std::f64::consts::PI);
     }
 
     /// A tail call to a function that isn't native stays bytecode.
@@ -1872,9 +1870,9 @@ mod tests_x86 {
             Id(1),
             vec![TypeId {
                 id: Id(0),
-                ty: from.clone(),
+                ty: from,
             }],
-            Some(to.clone()),
+            Some(to),
         );
         let params = func.intern_params([Id(0)]);
         func.blocks.push(Block {

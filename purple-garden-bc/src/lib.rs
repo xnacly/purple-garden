@@ -74,7 +74,7 @@ impl From<&CcFunc<'_>> for CcCallTarget {
 }
 
 /// Per-function working state lives in the scratch allocator `S`, the function tables only needed
-/// while compiling in `A`, everything handed to the [`vm::Vm`] by [`Cc::finalize`] in neither.
+/// while compiling in `A`, everything handed to the [`Vm`] by [`Cc::finalize`] in neither.
 #[derive(Debug, Clone)]
 pub struct Cc<'cc, S: Allocator + Clone = Global, A: Allocator + Clone = Global> {
     pub buf: Vec<Op>,
@@ -106,7 +106,7 @@ pub struct Cc<'cc, S: Allocator + Clone = Global, A: Allocator + Clone = Global>
     /// indexed by id beats a `HashMap` on both alloc cost and lookup speed.
     labels: Vec<u16, S>,
     /// Tables of the emitted [`Op::Switch`]es. Targets are block ids until the
-    /// end of [`Cc::cc`] maps them to pcs, like jump targets.
+    /// end of `Cc::cc` maps them to pcs, like jump targets.
     pub switch_tables: Vec<SwitchTable>,
     /// Tables of the emitted [`Op::Lookup`]s.
     pub lookup_tables: Vec<LookupTable>,
@@ -275,7 +275,7 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
     /// allocation in general away
     fn ensure_register(&mut self, id: Id) -> u8 {
         match self.regalloc.location(id) {
-            Some(Location::Reg(r)) => return r.num(),
+            Some(Location::Reg(r)) => r.num(),
             // requested value lives on the the stack, we need to restore it and we use a temp
             // register
             Some(Location::Stack(slot)) => {
@@ -947,7 +947,7 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
     }
 
     fn has_moves<F: Allocator>(
-        &mut self,
+        &self,
         fun: &Func<'cc, F>,
         (target, params): (ir::Id, ir::ParamsId),
     ) -> bool {
@@ -1522,7 +1522,7 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
                 // too wide for the immediate, the register form takes it from a temp
                 let wide = i16::try_from(imm).is_err().then(|| {
                     let rhs = self.next_tmp();
-                    self.load_int(rhs, imm.into());
+                    self.load_int(rhs, imm);
                     rhs
                 });
 
@@ -1563,7 +1563,7 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
         }
     }
 
-    /// Strip [`Op::Nop`]s left behind by [`opt::bc`] and patch every absolute pc
+    /// Strip [`Op::Nop`]s left behind by `opt::bc` and patch every absolute pc
     /// (jump targets, call/tail targets, function entry pcs in
     /// [`Cc::functions`]) through an old->new pc remap. Must run after all
     /// peephole passes since indices shift here.

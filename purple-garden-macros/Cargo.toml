@@ -13,3 +13,6 @@ syn = { version = "2.0.111", features = ["full"] }
 
 [features]
 trace = []
+
+[lints]
+workspace = true

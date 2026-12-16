@@ -10,3 +10,6 @@ purple-garden-runtime = { path = "../purple-garden-runtime" }
 
 [features]
 trace = []
+
+[lints]
+workspace = true

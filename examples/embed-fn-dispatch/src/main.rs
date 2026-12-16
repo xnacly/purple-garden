@@ -20,10 +20,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .expect("Wasnt able to find `identity` function");
 
     // SAFETY: one Int arg, matching identity's signature
-    assert_eq!(
-        unsafe { identity_function.call_unchecked(&[256i64.into(),])? },
-        256i64.into()
-    );
+    let res = unsafe { identity_function.call_unchecked(&[256i64.into()])? };
+    assert_eq!(res, 256i64.into());
 
     let dispatch_function = pg
         .function::<i64, ()>("dispatch")

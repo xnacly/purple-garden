@@ -8,6 +8,7 @@ pub(super) unsafe fn alloc<const B: bool>(
     op: Packed,
     regs: R,
 ) -> usize {
+    // SAFETY: caller upholds dispatch invariants (see handlers/mod.rs)
     unsafe {
         let vm = &mut *vm;
         let (dst, kind, align, size) = op.rk2u3u16();

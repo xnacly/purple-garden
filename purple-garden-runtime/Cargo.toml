@@ -11,3 +11,6 @@ purple-garden-shared = { path = "../purple-garden-shared" }
 [features]
 trace = []
 trace_gc = ["purple-garden-shared/trace"]
+
+[lints]
+workspace = true

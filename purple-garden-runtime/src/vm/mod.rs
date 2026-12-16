@@ -63,7 +63,7 @@ pub const NATIVE_STACK_LIMIT_OFFSET: usize = std::mem::offset_of!(Vm, native_sta
 /// Where [`crate::enter_native`] and [`crate::jit_abort`] keep [`Vm::native_entry_rsp`].
 pub const NATIVE_ENTRY_RSP_OFFSET: usize = std::mem::offset_of!(Vm, native_entry_rsp);
 
-/// Where [`crate::enter_native`] and native code read [`Vm::window`] from the vm pointer.
+/// Where [`crate::enter_native`] and native code read `Vm::window` from the vm pointer.
 pub const WINDOW_OFFSET: usize = std::mem::offset_of!(Vm, window);
 
 /// [`Vm::window`] while no [`Vm::run_in`] is active.

@@ -279,17 +279,9 @@ mod tests {
             | BinOp::IGt
             | BinOp::DLt
             | BinOp::DGt => Type::Bool,
-            _ => ty.clone(),
+            _ => ty,
         };
-        let mut fun = ir::Func::new(
-            "f",
-            Id(0),
-            vec![TypeId {
-                id: Id(0),
-                ty: ty.clone(),
-            }],
-            Some(out.clone()),
-        );
+        let mut fun = ir::Func::new("f", Id(0), vec![TypeId { id: Id(0), ty }], Some(out));
         let params = fun.intern_params(vec![Id(0)]);
         let mut instructions = vec![];
         let mut operand = |c: Option<Const<'static>>, id| {
@@ -297,10 +289,7 @@ mod tests {
                 return Id(0);
             };
             instructions.push(Instr::LoadConst {
-                dst: TypeId {
-                    id: Id(id),
-                    ty: ty.clone(),
-                },
+                dst: TypeId { id: Id(id), ty },
                 value,
                 span: 0,
             });
@@ -352,7 +341,7 @@ mod tests {
         ] {
             for (lhs, rhs) in [(None, two.clone()), (two.clone(), None)] {
                 assert!(matches!(
-                    simplify(op, ty.clone(), lhs, rhs),
+                    simplify(op, ty, lhs, rhs),
                     Instr::Bin { op, lhs: Id(0), rhs: Id(0), .. } if op == add
                 ));
             }

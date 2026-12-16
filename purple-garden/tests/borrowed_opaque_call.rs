@@ -1,6 +1,6 @@
 use std::{collections::HashMap, sync::Mutex};
 
-use purple_garden::{pg_pkg, GardenOpaque, GardenValue, Pg};
+use purple_garden::{GardenOpaque, GardenValue, Pg, pg_pkg};
 
 #[derive(GardenOpaque)]
 struct Store(Mutex<HashMap<String, Profile>>);
@@ -20,7 +20,13 @@ mod store {
     }
 
     pub fn get(store: &Store, key: String, fallback: Profile) -> Profile {
-        store.0.lock().unwrap().get(&key).cloned().unwrap_or(fallback)
+        store
+            .0
+            .lock()
+            .unwrap()
+            .get(&key)
+            .cloned()
+            .unwrap_or(fallback)
     }
 }
 
@@ -28,14 +34,16 @@ mod store {
 fn checked_call_borrows_an_opaque_handle() {
     let program = Pg::new()
         .with_lib(&store::PACKAGE)
-        .compile(br#"
+        .compile(
+            br#"
             import "store"
             fn provision(cache: Foreign<Store>) Str {
                 store.put(cache "user:42" { name: "Ada" plan: "pro" })
                 let profile = store.get(cache "user:42" { name: "n/a" plan: "free" })
                 profile.name
             }
-        "#)
+        "#,
+        )
         .unwrap();
 
     let cache = Store(Mutex::new(HashMap::new()));

@@ -7,6 +7,7 @@ pub(super) unsafe fn mov<const B: bool>(
     op: Packed,
     regs: R,
 ) -> usize {
+    // SAFETY: caller upholds dispatch invariants (see handlers/mod.rs)
     unsafe {
         let (dst, src) = op.rr();
         r_mut!(regs, dst) = *r!(regs, src);
@@ -21,6 +22,7 @@ pub(super) unsafe fn cast_to_double<const B: bool>(
     op: Packed,
     regs: R,
 ) -> usize {
+    // SAFETY: caller upholds dispatch invariants (see handlers/mod.rs)
     unsafe {
         let (dst, src) = op.rr();
         r_mut!(regs, dst) = r!(regs, src).int_to_f64();
@@ -35,6 +37,7 @@ pub(super) unsafe fn cast_to_int<const B: bool>(
     op: Packed,
     regs: R,
 ) -> usize {
+    // SAFETY: caller upholds dispatch invariants (see handlers/mod.rs)
     unsafe {
         let (dst, src) = op.rr();
         r_mut!(regs, dst) = r!(regs, src).f64_to_int();
@@ -49,6 +52,7 @@ pub(super) unsafe fn cast_to_bool<const B: bool>(
     op: Packed,
     regs: R,
 ) -> usize {
+    // SAFETY: caller upholds dispatch invariants (see handlers/mod.rs)
     unsafe {
         let (dst, src) = op.rr();
         r_mut!(regs, dst) = r!(regs, src).int_to_bool();

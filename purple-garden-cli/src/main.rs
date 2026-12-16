@@ -312,7 +312,7 @@ fn pipeline<A: Pages + Clone>(
 
     vm.reset();
     let run = if let Some(entry_native) = entry_native {
-        // the entry returns nothing
+        // SAFETY: `vm` is uniquely borrowed and `entry_native` is the compiled entry function (returns void).
         unsafe { purple_garden_runtime::enter_native((&mut vm as *mut Vm).cast(), entry_native) };
         vm.take_trap().map_or(Ok(()), Err)
     } else {

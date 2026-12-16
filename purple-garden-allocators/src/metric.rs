@@ -72,8 +72,10 @@ impl<A> MetricAlloc<A> {
     }
 }
 
+// SAFETY: `MetricAlloc<P>` delegates directly to `P`, preserving page-aligned whole-page allocations.
 unsafe impl<P: Pages> Pages for MetricAlloc<P> {}
 
+// SAFETY: Delegates all allocation operations to `self.inner` without moving or invalidating returned blocks.
 unsafe impl<A: Allocator> Allocator for MetricAlloc<A> {
     fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
         let block = self.inner.allocate(layout)?;

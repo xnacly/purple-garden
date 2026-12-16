@@ -8,6 +8,7 @@ pub(super) unsafe fn lookup<const B: bool>(
     op: Packed,
     regs: R,
 ) -> usize {
+    // SAFETY: caller upholds dispatch invariants (see handlers/mod.rs)
     unsafe {
         let (dst, subject, kind, table) = op.rrk1u15();
         let table = &*(*vm).lookup_tables.as_ptr().add(table as usize);

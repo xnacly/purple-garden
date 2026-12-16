@@ -8,6 +8,7 @@ pub(super) unsafe fn store<const B: bool>(
     op: Packed,
     regs: R,
 ) -> usize {
+    // SAFETY: caller upholds dispatch invariants (see handlers/mod.rs)
     unsafe {
         let (src, base, offset) = op.rru16();
         (r!(regs, base).as_ptr::<u8>().add(offset as usize) as *mut Value).write(*r!(regs, src));
@@ -23,6 +24,7 @@ pub(super) unsafe fn load<const B: bool>(
     op: Packed,
     regs: R,
 ) -> usize {
+    // SAFETY: caller upholds dispatch invariants (see handlers/mod.rs)
     unsafe {
         let (dst, base, offset) = op.rru16();
         r_mut!(regs, dst) = *(r!(regs, base).as_ptr::<u8>().add(offset as usize) as *const Value);
@@ -38,6 +40,7 @@ pub(super) unsafe fn addr_of<const B: bool>(
     op: Packed,
     regs: R,
 ) -> usize {
+    // SAFETY: caller upholds dispatch invariants (see handlers/mod.rs)
     unsafe {
         let (dst, base, offset) = op.rru16();
         let ptr = r!(regs, base).as_ptr::<u8>();

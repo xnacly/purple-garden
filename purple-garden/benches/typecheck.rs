@@ -11,7 +11,7 @@
 //! `wide_record`, `wide_record_param`, `arrays`) and recursion depth
 //! (`deep_expr`).
 
-use std::path::PathBuf;
+use std::{fmt::Write as _, path::PathBuf};
 
 use criterion::Criterion;
 use purple_garden_allocators::bump::BumpAlloc;
@@ -48,7 +48,7 @@ fn programs() -> Vec<(String, Vec<u8>)> {
 fn synth_std_calls() -> Vec<u8> {
     let mut src = String::from("import (\"math\" \"testing\")\n");
     for i in 0..SYNTH_LINES {
-        src.push_str(&format!("testing.assert(math.abs(-{i}) == {i})\n"));
+        let _ = writeln!(src, "testing.assert(math.abs(-{i}) == {i})");
     }
     src.into_bytes()
 }
@@ -56,7 +56,7 @@ fn synth_std_calls() -> Vec<u8> {
 fn synth_user_calls() -> Vec<u8> {
     let mut src = String::from("fn add(a:Int b:Int) Int { a + b }\n");
     for i in 0..SYNTH_LINES {
-        src.push_str(&format!("let v{i} = add({i} 1)\n"));
+        let _ = writeln!(src, "let v{i} = add({i} 1)");
     }
     src.into_bytes()
 }
@@ -64,7 +64,7 @@ fn synth_user_calls() -> Vec<u8> {
 fn synth_idents() -> Vec<u8> {
     let mut src = String::from("let v0 = 1\n");
     for i in 1..SYNTH_LINES {
-        src.push_str(&format!("let v{i} = v{} + v0\n", i - 1));
+        let _ = writeln!(src, "let v{i} = v{} + v0", i - 1);
     }
     src.into_bytes()
 }
@@ -72,7 +72,7 @@ fn synth_idents() -> Vec<u8> {
 fn synth_generic_calls() -> Vec<u8> {
     let mut src = String::from("import \"result\"\n");
     for i in 0..SYNTH_LINES {
-        src.push_str(&format!("let v{i} = result.unwrap_or(Ok({i}) 0)\n"));
+        let _ = writeln!(src, "let v{i} = result.unwrap_or(Ok({i}) 0)");
     }
     src.into_bytes()
 }
@@ -124,11 +124,11 @@ fn synth_deep_record() -> Vec<u8> {
 fn synth_wide_record() -> Vec<u8> {
     let mut src = String::from("let r = {");
     for i in 0..SYNTH_WIDTH {
-        src.push_str(&format!("f{i}: {i} "));
+        let _ = write!(src, "f{i}: {i} ");
     }
     src.push_str("}\n");
     for i in 0..SYNTH_WIDTH {
-        src.push_str(&format!("let x{i} = r.f{i}\n"));
+        let _ = writeln!(src, "let x{i} = r.f{i}");
     }
     src.into_bytes()
 }
@@ -137,15 +137,15 @@ fn synth_wide_record() -> Vec<u8> {
 fn synth_wide_record_param() -> Vec<u8> {
     let mut src = String::from("fn first(r: Record<");
     for i in 0..SYNTH_WIDTH {
-        src.push_str(&format!("f{i}: Int "));
+        let _ = write!(src, "f{i}: Int ");
     }
     src.push_str(">) Int { r.f0 }\nlet r = {");
     for i in 0..SYNTH_WIDTH {
-        src.push_str(&format!("f{i}: {i} "));
+        let _ = write!(src, "f{i}: {i} ");
     }
     src.push_str("}\n");
     for i in 0..SYNTH_WIDTH {
-        src.push_str(&format!("let x{i} = first(r)\n"));
+        let _ = writeln!(src, "let x{i} = first(r)");
     }
     src.into_bytes()
 }
@@ -162,7 +162,7 @@ fn synth_arrays() -> Vec<u8> {
     }
     src.push_str("\nlet wide = [");
     for i in 0..SYNTH_LINES {
-        src.push_str(&format!("{{x: {i} y: {i} tag: \"t\"}} "));
+        let _ = write!(src, "{{x: {i} y: {i} tag: \"t\"}} ");
     }
     src.push_str("]\n");
     src.into_bytes()
@@ -172,9 +172,7 @@ fn synth_arrays() -> Vec<u8> {
 fn synth_nested_match() -> Vec<u8> {
     let mut src = String::from("fn f(n:Int) Int {\n");
     for i in 0..SYNTH_DEPTH_SCOPE {
-        src.push_str(&format!(
-            "let v{i} = n + {i}\nmatch {{ n == {i} {{ v0 }} _ {{\n"
-        ));
+        let _ = writeln!(src, "let v{i} = n + {i}\nmatch {{ n == {i} {{ v0 }} _ {{");
     }
     src.push_str("v0 + n");
     for _ in 0..SYNTH_DEPTH_SCOPE {
@@ -188,9 +186,10 @@ fn synth_nested_match() -> Vec<u8> {
 fn synth_overloads() -> Vec<u8> {
     let mut src = String::from("import (\"math\" \"str\" \"testing\")\n");
     for i in 0..SYNTH_LINES {
-        src.push_str(&format!(
-            "let a{i} = str.concat(str.from({i}) str.from({i}.5))\nlet b{i} = math.min(math.abs(-{i}) {i}) + math.max({i} 1)\n"
-        ));
+        let _ = writeln!(
+            src,
+            "let a{i} = str.concat(str.from({i}) str.from({i}.5))\nlet b{i} = math.min(math.abs(-{i}) {i}) + math.max({i} 1)"
+        );
     }
     src.into_bytes()
 }
@@ -198,9 +197,7 @@ fn synth_overloads() -> Vec<u8> {
 fn synth_casts() -> Vec<u8> {
     let mut src = String::new();
     for i in 0..SYNTH_LINES {
-        src.push_str(&format!(
-            "let d{i} = ({i} as Double) * 2.0 + (1 as Double)\n"
-        ));
+        let _ = writeln!(src, "let d{i} = ({i} as Double) * 2.0 + (1 as Double)");
     }
     src.into_bytes()
 }
@@ -209,12 +206,13 @@ fn synth_casts() -> Vec<u8> {
 fn synth_many_fns() -> Vec<u8> {
     let mut src = String::new();
     for i in 0..SYNTH_FNS {
-        src.push_str(&format!(
-            "fn f{i}(a:Int b:Int c:Double d:Str e:Bool) Int {{ match {{ e {{ a + b }} _ {{ a - b }} }} }}\n"
-        ));
+        let _ = writeln!(
+            src,
+            "fn f{i}(a:Int b:Int c:Double d:Str e:Bool) Int {{ match {{ e {{ a + b }} _ {{ a - b }} }} }}"
+        );
     }
     for i in 0..SYNTH_FNS {
-        src.push_str(&format!("let r{i} = f{i}({i} 1 2.0 \"s\" true)\n"));
+        let _ = writeln!(src, "let r{i} = f{i}({i} 1 2.0 \"s\" true)");
     }
     src.into_bytes()
 }
@@ -223,9 +221,9 @@ fn synth_many_fns() -> Vec<u8> {
 fn synth_long_body() -> Vec<u8> {
     let mut src = String::from("fn f(n:Int) Int {\nlet v0 = n\n");
     for i in 1..SYNTH_LINES {
-        src.push_str(&format!("let v{i} = v{} + v0\n", i - 1));
+        let _ = writeln!(src, "let v{i} = v{} + v0", i - 1);
     }
-    src.push_str(&format!("v{}\n}}\nlet r = f(1)\n", SYNTH_LINES - 1));
+    let _ = writeln!(src, "v{}\n}}\nlet r = f(1)", SYNTH_LINES - 1);
     src.into_bytes()
 }
 

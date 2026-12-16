@@ -8,6 +8,7 @@ pub(super) unsafe fn sys<const B: bool>(
     op: Packed,
     regs: R,
 ) -> usize {
+    // SAFETY: caller upholds dispatch invariants (see handlers/mod.rs)
     unsafe {
         let vm = &mut *vm;
         let (argc, base, idx) = op.u5ru16();

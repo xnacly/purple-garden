@@ -1284,7 +1284,7 @@ mod tests {
     }
 
     fn type_of<'t>(ast: &Ast<'t, '_>, out: &Output<'t>, node: NodeId) -> Option<Type<'t>> {
-        out.types.get(ast.value_id(node)).cloned()
+        out.types.get(ast.value_id(node)).copied()
     }
 
     #[test]

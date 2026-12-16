@@ -202,8 +202,9 @@ fn pg_pkg_supports_garden_opaque_types() {
     // SAFETY: r0 exists
     *unsafe { vm.r_mut(0) } = Value::from(7_i64);
 
-    // SAFETY: valid vm, r0 holds new_counter's Int, then its Counter
+    // SAFETY: valid vm, r0 holds new_counter's Int arg
     unsafe { (counters::PACKAGE.fns[0].ptr)((&mut vm as *mut Vm).cast()) };
+    // SAFETY: valid vm, r0 now holds the Counter returned by new_counter
     unsafe { (counters::PACKAGE.fns[1].ptr)((&mut vm as *mut Vm).cast()) };
 
     // SAFETY: r0 exists
@@ -391,10 +392,8 @@ fn pg_fn_native_entries_take_and_return_hardware_values() {
         >(native("add").unwrap())
     };
     // SAFETY: vm_ptr is the live vm, args match add
-    assert_eq!(
-        unsafe { add(vm_ptr, Value::from(40_i64), Value::from(2_i64)) }.as_int(),
-        42
-    );
+    let sum = unsafe { add(vm_ptr, Value::from(40_i64), Value::from(2_i64)) };
+    assert_eq!(sum.as_int(), 42);
 
     // SAFETY: scale's native entry has this signature
     let scale = unsafe {
@@ -404,10 +403,8 @@ fn pg_fn_native_entries_take_and_return_hardware_values() {
         >(native("scale").unwrap())
     };
     // SAFETY: vm_ptr is the live vm, args match scale
-    assert_eq!(
-        unsafe { scale(vm_ptr, 1.5, Value::from(2_i64), 0.25) },
-        3.25
-    );
+    let scaled = unsafe { scale(vm_ptr, 1.5, Value::from(2_i64), 0.25) };
+    assert_eq!(scaled, 3.25);
 
     // SAFETY: greet's native entry has this signature
     let greet = unsafe {

@@ -92,9 +92,7 @@ pub fn compile_func<'ir, F: Allocator, S: Allocator + Clone, N: Allocator>(
     func: &ir::Func<'ir, F>,
     out: &mut Vec<u8, S>,
     liveness: &[(u32, u32)],
-    globals: &HashMap<ir::Const<'ir>, u32, FxBuildHasher>,
-    strings: &[Value],
-    natives: &crate::Natives<N>,
+    env: crate::CompileEnv<'_, 'ir, N>,
     at: usize,
     ra: &mut Xralloc2<S>,
     buffers: &mut Scratch<S>,
@@ -103,10 +101,7 @@ pub fn compile_func<'ir, F: Allocator, S: Allocator + Clone, N: Allocator>(
         skip!(func, "empty function");
     };
 
-    let calls = Lowering::new(
-        func, liveness, globals, strings, natives, ra, buffers, entry,
-    )
-    .lower()?;
+    let calls = Lowering::new(func, liveness, env, ra, buffers, entry).lower()?;
 
     // The body is emitted first since the callee-saved registers it uses are
     // only known afterwards. Wrap it into a frame:
@@ -511,13 +506,16 @@ impl<'a, 'ir, F: Allocator, S: Allocator + Clone, N: Allocator> Lowering<'a, 'ir
     fn new(
         func: &'a ir::Func<'ir, F>,
         liveness: &'a [(u32, u32)],
-        globals: &'a HashMap<ir::Const<'ir>, u32, FxBuildHasher>,
-        strings: &'a [Value],
-        natives: &'a crate::Natives<N>,
+        env: crate::CompileEnv<'a, 'ir, N>,
         ra: &'a mut Xralloc2<S>,
         buffers: &'a mut Scratch<S>,
         entry: ir::Id,
     ) -> Self {
+        let crate::CompileEnv {
+            globals,
+            strings,
+            natives,
+        } = env;
         let Scratch {
             body,
             block_offsets,

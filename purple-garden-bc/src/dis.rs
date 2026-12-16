@@ -102,7 +102,7 @@ impl<'dis, S: std::alloc::Allocator + Clone, A: std::alloc::Allocator + Clone>
         self
     }
 
-    /// maps the pointer to any stdlib function to its <pkg>.<name>
+    /// maps the pointer to any stdlib function to its `<pkg>.<name>`
     #[must_use]
     pub fn build_fn_map() -> HashMap<BuiltinFn, String> {
         fn walk(

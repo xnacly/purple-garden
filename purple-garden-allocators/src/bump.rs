@@ -29,7 +29,9 @@ pub unsafe trait Arena: Allocator {
     }
 }
 
+// SAFETY: `&A` delegates to `A`, which already upholds `Arena`.
 unsafe impl<A: Arena> Arena for &A {}
+// SAFETY: `MetricAlloc<A>` delegates allocation lifetime to `A`, which upholds `Arena`.
 unsafe impl<A: Arena> Arena for MetricAlloc<A> {}
 
 const FIRST_CHUNK: usize = 64 << 10;
@@ -55,9 +57,10 @@ pub struct BumpAlloc<A: Allocator = PageAlloc> {
     next: Cell<usize>,
 }
 
-// It owns its chunks, nothing else points into them without borrowing it.
+// SAFETY: It owns its chunks, nothing else points into them without borrowing it.
 unsafe impl<A: Allocator + Send> Send for BumpAlloc<A> {}
 
+// SAFETY: Chunks are only freed on `reset(&mut self)` or `Drop`, so allocations stay valid while borrowed.
 unsafe impl<A: Allocator> Arena for BumpAlloc<A> {}
 
 impl Default for BumpAlloc {
@@ -156,6 +159,7 @@ impl<A: Allocator> BumpAlloc<A> {
     }
 }
 
+// SAFETY: Allocations are non-overlapping, properly aligned slices inside owned chunks and stay valid until deallocated or dropped.
 unsafe impl<A: Allocator> Allocator for BumpAlloc<A> {
     #[inline]
     fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {

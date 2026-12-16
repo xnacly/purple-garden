@@ -7,6 +7,7 @@ pub(super) unsafe fn tail<const B: bool>(
     op: Packed,
     regs: R,
 ) -> usize {
+    // SAFETY: caller upholds dispatch invariants (see handlers/mod.rs)
     unsafe {
         let vm = &mut *vm;
         let func = op.u26();

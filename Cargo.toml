@@ -16,3 +16,10 @@ lto = false
 codegen-units = 16
 debug = true
 strip = false
+
+[workspace.lints.clippy]
+type_complexity = "allow"
+cloned_instead_of_copied = "warn"
+format_push_string = "warn"
+needless_pass_by_ref_mut = "warn"
+undocumented_unsafe_blocks = "warn"

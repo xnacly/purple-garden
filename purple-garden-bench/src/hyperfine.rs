@@ -148,8 +148,7 @@ fn measure_one(
 /// Convert hyperfine's seconds into the report's milliseconds. Memory is
 /// filled in separately by `rusage`.
 pub fn parse(workload: &str, json: &str) -> Result<Vec<Measurement>, String> {
-    let export: Export =
-        serde_json::from_str(json).map_err(|e| format!("hyperfine json: {e}"))?;
+    let export: Export = serde_json::from_str(json).map_err(|e| format!("hyperfine json: {e}"))?;
     export
         .results
         .into_iter()

@@ -2,7 +2,7 @@ use std::{alloc::Layout, ffi::c_void};
 
 use crate::{
     Anomaly, Check, Vm,
-    gc::{AllocType, MAX_ALLOC_SIZE},
+    gc::{AllocType, Metadata},
 };
 
 /// Raise a divide-by-zero trap from JIT code and leave native code through
@@ -76,7 +76,7 @@ pub unsafe extern "C" fn jit_alloc(
     let vm_ref = unsafe { &mut *vm.cast::<Vm>() };
     let ptr = AllocType::from_u8(alloc_type)
         .zip(Layout::from_size_align(size, align).ok())
-        .filter(|(_, layout)| layout.size() <= MAX_ALLOC_SIZE)
+        .filter(|(_, layout)| layout.size() <= Metadata::MAX_ALLOC_SIZE)
         .and_then(|(alloc_type, layout)| vm_ref.try_alloc(alloc_type, layout));
     match ptr {
         Some(ptr) => ptr.as_ptr(),

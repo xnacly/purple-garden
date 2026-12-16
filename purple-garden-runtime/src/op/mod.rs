@@ -290,7 +290,7 @@ ops! {
         /// The callee's `r0` is the caller's `r{base}`.
         base: u8,
     },
-    /// Invoke syscall. `idx` is the index into [`Vm::syscalls`](crate::vm::Vm::syscalls). See
+    /// Invoke syscall. `idx` is the index into `Vm::syscalls`. See
     /// [`crate::BuiltinFn`] for the syscall calling convention. It matches
     /// [`Op::Call`]: args in `r{base}..r{base + argc}`, result written to `r{base}`; it may
     /// write `r{base}..r{base + max(argc, 1)}`.
@@ -300,7 +300,7 @@ ops! {
         /// The builtin's `r0` is `r{base}`.
         base: u8,
     },
-    /// Enter the native function at [`Vm::syscalls`](crate::vm::Vm::syscalls) index `idx` through
+    /// Enter the native function at `Vm::syscalls` index `idx` through
     /// [`crate::enter_native`], or [`crate::enter_native_double`] if it returns a Double. A trap
     /// inside it leaves through [`crate::jit_abort`] back to here.
     Native {
@@ -310,7 +310,7 @@ ops! {
         base: u8,
     },
     /// Overwrite slot `slot` of the current function with `src`, the value `slot` above
-    /// [`Vm::floor`](crate::vm::Vm::floor). Its slots are reserved from its [`Op::Meta`].
+    /// `Vm::floor`. Its slots are reserved from its [`Op::Meta`].
     StoreSlot {
         slot: u16,
         src: u8,

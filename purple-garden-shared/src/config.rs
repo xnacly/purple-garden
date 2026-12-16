@@ -47,7 +47,7 @@ pub struct Config {
     #[cfg_attr(feature = "cli", arg(long))]
     pub no_jit: bool,
 
-    /// Write /tmp/perf-<pid>.map, naming jitted functions for perf.
+    /// Write `/tmp/perf-<pid>.map`, naming jitted functions for perf.
     ///
     ///    perf record --call-graph lbr -- purple-garden --perf-map examples/fib.garden
     #[cfg_attr(feature = "cli", arg(long))]
