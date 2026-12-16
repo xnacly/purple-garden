@@ -80,6 +80,32 @@ impl<'l> Lexer<'l> {
         Diagnostic::new(msg, Span::new(start, self.pos.saturating_sub(start)))
     }
 
+    #[cold]
+    #[inline(never)]
+    fn unknown_char(&mut self, start: usize, byte: u8) {
+        if byte.is_ascii() {
+            self.pos = start + 1;
+            self.diagnostics
+                .push(self.make_err(format!("Unknown character `{}`", byte as char), start));
+            return;
+        }
+
+        let rest = &self.input[start..self.input.len().min(start + 4)];
+        if let Some(ch) = rest
+            .utf8_chunks()
+            .next()
+            .and_then(|chunk| chunk.valid().chars().next())
+        {
+            self.pos = start + ch.len_utf8();
+            self.diagnostics
+                .push(self.make_err(format!("Unknown character `{ch}`"), start));
+        } else {
+            self.pos = start + 1;
+            self.diagnostics
+                .push(self.make_err(format!("Invalid UTF-8 byte `0x{byte:02X}`"), start));
+        }
+    }
+
     #[inline]
     fn peek(&self) -> Option<u8> {
         self.input.get(self.pos + 1).copied()
@@ -270,9 +296,7 @@ impl<'l> Lexer<'l> {
                     return Self::make_tok(start, p, if is_double { Type::D } else { Type::I });
                 }
                 c => {
-                    self.pos += 1;
-                    self.diagnostics
-                        .push(self.make_err(format!("Unknown character `{}`", c as char), start));
+                    self.unknown_char(start, c);
                     continue;
                 }
             };
@@ -586,5 +610,57 @@ mod tests {
             err.primary.span.start, 1,
             "byte offset of the offending character"
         );
+    }
+
+    #[test]
+    fn unknown_multibyte_utf8_characters_emit_one_diagnostic_each() {
+        for (ch, expected_len) in [('é', 2), ('€', 3), ('😀', 4)] {
+            let source = format!("let x = 1 {ch}\nx");
+            let mut l = Lexer::new(source.as_bytes());
+            let toks: Vec<_> = l
+                .all()
+                .into_iter()
+                .map(|t| (t.t, t.text(source.as_bytes())))
+                .collect();
+
+            assert_eq!(
+                toks,
+                vec![
+                    (Type::Let, "let"),
+                    (Type::Ident, "x"),
+                    (Type::Equal, "="),
+                    (Type::I, "1"),
+                    (Type::Ident, "x"),
+                ]
+            );
+            assert_eq!(l.diagnostics().len(), 1);
+            let diag = &l.diagnostics()[0];
+            assert_eq!(diag.message, format!("Unknown character `{ch}`"));
+            assert_eq!(diag.primary.span, Span::new(10, expected_len));
+        }
+    }
+
+    #[test]
+    fn invalid_utf8_bytes_emit_single_byte_diagnostics() {
+        let source: &[u8] = b"1 \xff \x80 \xf0\x9f\x98";
+        let mut l = Lexer::new(source);
+        let toks: Vec<_> = l
+            .all()
+            .into_iter()
+            .map(|t| (t.t, t.text(source)))
+            .collect();
+
+        assert_eq!(toks, vec![(Type::I, "1")]);
+        assert_eq!(l.diagnostics().len(), 5);
+        assert_eq!(l.diagnostics()[0].message, "Invalid UTF-8 byte `0xFF`");
+        assert_eq!(l.diagnostics()[0].primary.span, Span::new(2, 1));
+        assert_eq!(l.diagnostics()[1].message, "Invalid UTF-8 byte `0x80`");
+        assert_eq!(l.diagnostics()[1].primary.span, Span::new(4, 1));
+        assert_eq!(l.diagnostics()[2].message, "Invalid UTF-8 byte `0xF0`");
+        assert_eq!(l.diagnostics()[2].primary.span, Span::new(6, 1));
+        assert_eq!(l.diagnostics()[3].message, "Invalid UTF-8 byte `0x9F`");
+        assert_eq!(l.diagnostics()[3].primary.span, Span::new(7, 1));
+        assert_eq!(l.diagnostics()[4].message, "Invalid UTF-8 byte `0x98`");
+        assert_eq!(l.diagnostics()[4].primary.span, Span::new(8, 1));
     }
 }
