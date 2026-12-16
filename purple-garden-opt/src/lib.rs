@@ -2,13 +2,9 @@ use std::alloc::Allocator;
 
 use purple_garden_allocators::bump::Arena;
 use purple_garden_ir::Const;
-use purple_garden_runtime::op::Op;
 
 /// ir based optimisations
 mod ir;
-
-/// bytecode based optimisations, mainly peephole
-mod bc;
 
 /// whole-program dead function elimination, only for programs run from their entry
 pub use ir::dce_functions;
@@ -101,32 +97,6 @@ pub fn ir<'f, F: Arena + Clone + 'f, S: Allocator>(
         // it processed is constant
         function_consts[fun.id.0 as usize] = ir::is_const_call(fun);
         inlinable[fun.id.0 as usize] = ir::inlinable(fun);
-    }
-}
-
-const WINDOW_SIZE: usize = 2;
-
-/// Peephole optimisations
-///
-/// Performed in-place, leaving NOP behind if instructions were replaced / removed to
-/// keep JMP targets stable and enabling a single pass
-///
-/// See:
-/// - [Peephole optimization - wikipedia](https://en.wikipedia.org/wiki/Peephole_optimization)
-/// - [W. M. McKeeman "Peephole Optimization"](https://dl.acm.org/doi/epdf/10.1145/364995.365000)
-pub fn bc(bc: &mut [Op]) {
-    if bc.is_empty() {
-        return;
-    }
-
-    for i in 0..bc.len() {
-        let end = (i + WINDOW_SIZE).min(bc.len());
-        let window = &mut bc[i..end];
-        bc::self_move(window);
-        if window.len() == WINDOW_SIZE {
-            bc::mov_merge(window);
-            bc::jmp_next(i, window);
-        }
     }
 }
 

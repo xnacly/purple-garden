@@ -256,6 +256,10 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
     }
 
     fn emit(&mut self, op: Op) -> usize {
+        debug_assert!(
+            !matches!(op, Op::Mov { dst, src } if dst == src),
+            "self-move emitted: {op:?}"
+        );
         let pc = self.buf.len();
         self.buf.push(op);
         self.pc_to_span.push(self.cur_span);
@@ -728,9 +732,15 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
                     rhs,
                     target: self.labels[target as usize],
                 },
-                Op::Jmp { target } => Op::Jmp {
-                    target: self.labels[target as usize],
-                },
+                Op::Jmp { target } => {
+                    let target = self.labels[target as usize];
+                    debug_assert_ne!(
+                        usize::from(target),
+                        i + 1,
+                        "next-instruction jump emitted at pc {i}"
+                    );
+                    Op::Jmp { target }
+                }
                 other => other,
             };
         }
@@ -877,6 +887,9 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
 
     /// One move of [`Cc::emit_parallel_move`], slot to slot goes through [`TMP`].
     fn emit_move(&mut self, src: Location, dst: Location) {
+        if src == dst {
+            return;
+        }
         match (src, dst) {
             (Location::Reg(src), Location::Reg(dst)) => {
                 self.emit(Op::Mov {
@@ -947,7 +960,7 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
     }
 
     fn has_moves<F: Allocator>(
-        &mut self,
+        &self,
         fun: &Func<'cc, F>,
         (target, params): (ir::Id, ir::ParamsId),
     ) -> bool {
@@ -964,7 +977,70 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
         end > start
     }
 
-    /// Move `params` into the params of `target`, then jump there unless it is `next_block`.
+    /// Whether lowering `instr` (including any spill store) emits zero bytecode ops.
+    fn emits_nothing(&self, instr: &ir::Instr<'_>) -> bool {
+        if matches!(
+            Func::def_of(instr).and_then(|dst| self.regalloc.location(dst)),
+            Some(Location::Stack(_))
+        ) {
+            return false;
+        }
+        match instr {
+            ir::Instr::Noop {}
+            | ir::Instr::LoadConst {
+                value: Const::Undefined,
+                ..
+            } => true,
+            ir::Instr::Cast {
+                dst:
+                    TypeId {
+                        id,
+                        ty: ptype::Type::Int,
+                    },
+                from:
+                    TypeId {
+                        id: src_id,
+                        ty: ptype::Type::Bool,
+                    },
+                ..
+            } => self.regalloc.location(*id) == self.regalloc.location(*src_id),
+            _ => false,
+        }
+    }
+
+    /// Whether falling through from `cur` reaches `target` without executing any instruction.
+    fn falls_through_to<F: Allocator>(
+        &self,
+        fun: &Func<'cc, F>,
+        mut cur: Option<ir::Id>,
+        target: ir::Id,
+    ) -> bool {
+        while let Some(id) = cur {
+            if id == target {
+                return true;
+            }
+            let idx = id.0 as usize;
+            let block = &fun.blocks[idx];
+            if !block.instructions.iter().all(|i| self.emits_nothing(i)) {
+                return false;
+            }
+            let next = fun.blocks[idx + 1..]
+                .iter()
+                .find(|b| !b.tombstone)
+                .map(|b| b.id);
+            match block.term {
+                Some(ir::Terminator::Jump {
+                    id: dst, params, ..
+                }) if Some(dst) == next && !self.has_moves(fun, (dst, params)) => {
+                    cur = next;
+                }
+                _ => return false,
+            }
+        }
+        false
+    }
+
+    /// Move `params` into the params of `target`, then jump there unless falling through reaches it.
     fn edge<F: Allocator>(
         &mut self,
         fun: &Func<'cc, F>,
@@ -984,7 +1060,7 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
             }
         }
         self.emit_parallel_move(moves);
-        if Some(target) != next_block {
+        if !self.falls_through_to(fun, next_block, target) {
             self.emit(Op::Jmp {
                 target: target.0 as u16,
             });
@@ -1154,12 +1230,14 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
                     table,
                 });
 
-                // the pads follow, so the default can't fall through once there are any
-                let next_block = next_block.filter(|_| pads.is_empty());
-                self.edge(fun, default_edge, next_block);
-                for (pad, edge) in pads {
+                // the pads follow, so the default can't fall through once there are any; the last
+                // pad sits directly before `next_block` and can fall through to it instead.
+                let default_next = next_block.filter(|_| pads.is_empty());
+                self.edge(fun, default_edge, default_next);
+                let last = pads.len().saturating_sub(1);
+                for (i, (pad, edge)) in pads.into_iter().enumerate() {
                     self.bind(pad);
-                    self.edge(fun, edge, None);
+                    self.edge(fun, edge, next_block.filter(|_| i == last));
                 }
             }
             ir::Terminator::Tail { func, args, .. } => {
@@ -1327,6 +1405,7 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
                     (Double, Int) => Op::CastToInt { dst, src },
                     (Int, Bool) => Op::CastToBool { dst, src },
                     // Bool and Int share the same u64 representation.
+                    (Bool, Int) if dst == src => return,
                     (Bool, Int) => Op::Mov { dst, src },
                     _ => unreachable!("Not a valid cast, see typecheck::Typechecker::cast"),
                 };
@@ -1563,79 +1642,6 @@ impl<'cc, S: Allocator + Clone, A: Allocator + Clone> Cc<'cc, S, A> {
         }
     }
 
-    /// Strip [`Op::Nop`]s left behind by [`opt::bc`] and patch every absolute pc
-    /// (jump targets, call/tail targets, function entry pcs in
-    /// [`Cc::functions`]) through an old->new pc remap. Must run after all
-    /// peephole passes since indices shift here.
-    pub fn compact_nops(&mut self) {
-        let bc = &mut self.buf;
-        if bc.is_empty() {
-            return;
-        }
-
-        // PERF: do classification of possible targets with simd
-
-        // Skip the whole pass when peephole produced nothing to compact.
-        // Avoids the remap allocation and second walk in the common no-op case.
-        if !bc.iter().any(|op| matches!(op, Op::Nop)) {
-            return;
-        }
-
-        // bc.len() fits in u16 since Jmp.target is u16; halve the remap
-        // table's cache footprint vs Vec<u32>.
-        let mut old_to_new = Vec::with_capacity_in(bc.len() + 1, self.live_set.allocator().clone());
-        old_to_new.resize(bc.len() + 1, 0u16);
-        let mut new_pc: u16 = 0;
-        for (i, op) in bc.iter().enumerate() {
-            old_to_new[i] = new_pc;
-            if !matches!(op, Op::Nop) {
-                new_pc += 1;
-            }
-        }
-        // sentinel so a pc that points one past the end remaps cleanly
-        old_to_new[bc.len()] = new_pc;
-
-        let mut w = 0;
-        for r in 0..bc.len() {
-            let mut op = bc[r];
-            match &mut op {
-                Op::Jmp { target }
-                | Op::JmpF { target, .. }
-                | Op::JmpNeI { target, .. }
-                | Op::JmpSNe { target, .. }
-                | Op::JmpILt { target, .. }
-                | Op::JmpIGe { target, .. }
-                | Op::JmpDNLt { target, .. }
-                | Op::JmpDNLe { target, .. } => {
-                    *target = old_to_new[*target as usize];
-                }
-                Op::Call { func, .. } | Op::Tail { func } | Op::TailWin { func, .. } => {
-                    *func = old_to_new[*func as usize] as u32;
-                }
-                _ => {}
-            }
-            if !matches!(op, Op::Nop) {
-                bc[w] = op;
-                self.pc_to_span[w] = self.pc_to_span[r];
-                w += 1;
-            }
-        }
-        bc.truncate(w);
-        self.pc_to_span.truncate(w);
-
-        for table in &mut self.switch_tables {
-            for target in &mut table.targets {
-                *target = old_to_new[*target as usize];
-            }
-        }
-
-        for f in self.functions.values_mut() {
-            if let CcFunc::Bc { pc, .. } = f {
-                *pc = old_to_new[*pc] as usize;
-            }
-        }
-    }
-
     /// Returns the vm, a list of syscalls, debug info, and the entry point to the native page, if
     /// jitted
     /// The VM's GC takes its pages from `alloc`.
@@ -1773,20 +1779,6 @@ mod tests {
     use ir::{Block, EMPTY_PARAMS, Instr, Terminator, ptype::Type};
     use purple_garden_allocators::page::PageAlloc;
     use std::alloc::Layout;
-
-    #[test]
-    fn compact_nops_remaps_switch_targets() {
-        let mut cc = Cc::new();
-        cc.buf = vec![Op::Nop, Op::Halt, Op::Nop, Op::Ret { src: 0 }];
-        cc.pc_to_span = vec![0; cc.buf.len()];
-        cc.switch_tables.push(SwitchTable {
-            first: 0,
-            targets: Box::new([1, 3]),
-        });
-        cc.compact_nops();
-        assert_eq!(cc.buf, [Op::Halt, Op::Ret { src: 0 }]);
-        assert_eq!(&*cc.switch_tables[0].targets, [0, 1]);
-    }
 
     fn type_id(id: u32, ty: Type<'static>) -> TypeId<'static> {
         TypeId { id: Id(id), ty }
@@ -2296,6 +2288,131 @@ mod tests {
                 (fused, !fused),
                 "{imm}: {ops:?}"
             );
+        }
+    }
+
+    #[test]
+    fn cast_bool_to_int_in_same_reg_emits_no_self_move() {
+        let mut fun = Func::new("f", Id(0), vec![type_id(0, Type::Bool)], Some(Type::Int));
+        let params = fun.intern_params(vec![Id(0)]);
+        fun.blocks = vec![Block {
+            tombstone: false,
+            id: Id(0),
+            params,
+            instructions: vec![Instr::Cast {
+                dst: type_id(1, Type::Int),
+                from: type_id(0, Type::Bool),
+                span: 0,
+            }],
+            term: Some(Terminator::Return {
+                value: Some(Id(1)),
+                span: 0,
+            }),
+        }];
+
+        let ops = compile_one(fun);
+        assert!(
+            !has_op(&ops, |op| matches!(op, Op::Mov { dst, src } if dst == src)),
+            "unexpected self-move: {ops:?}"
+        );
+    }
+
+    #[test]
+    fn jump_across_empty_fallthrough_block_emits_no_next_jmp() {
+        let mut fun = Func::new("f", Id(0), vec![type_id(0, Type::Int)], Some(Type::Int));
+        let params = fun.intern_params(vec![Id(0)]);
+        fun.blocks = vec![
+            Block {
+                tombstone: false,
+                id: Id(0),
+                params,
+                instructions: vec![],
+                term: Some(Terminator::Jump {
+                    id: Id(2),
+                    params: EMPTY_PARAMS,
+                    span: 0,
+                }),
+            },
+            Block {
+                tombstone: false,
+                id: Id(1),
+                params: EMPTY_PARAMS,
+                instructions: vec![],
+                term: Some(Terminator::Jump {
+                    id: Id(2),
+                    params: EMPTY_PARAMS,
+                    span: 0,
+                }),
+            },
+            Block {
+                tombstone: false,
+                id: Id(2),
+                params: EMPTY_PARAMS,
+                instructions: vec![],
+                term: Some(Terminator::Return {
+                    value: Some(Id(0)),
+                    span: 0,
+                }),
+            },
+        ];
+
+        let ops = compile_one(fun);
+        assert!(
+            !has_op(&ops, |op| matches!(op, Op::Jmp { .. })),
+            "unexpected jump to next instruction: {ops:?}"
+        );
+    }
+
+    #[test]
+    fn switch_last_pad_falls_through_without_next_jmp() {
+        let mut fun = Func::new(
+            "f",
+            Id(0),
+            vec![type_id(0, Type::Int), type_id(1, Type::Int)],
+            Some(Type::Int),
+        );
+        let b0_params = fun.intern_params(vec![Id(0), Id(1)]);
+        let b1_params = fun.intern_params(vec![Id(2)]);
+        let case_args = fun.intern_params(vec![Id(1)]);
+        let default_args = fun.intern_params(vec![Id(0)]);
+        let cases = fun.intern_cases(vec![ir::Case {
+            key: Const::Int(0),
+            target: (Id(1), case_args),
+        }]);
+        fun.blocks = vec![
+            Block {
+                tombstone: false,
+                id: Id(0),
+                params: b0_params,
+                instructions: vec![],
+                term: Some(Terminator::Switch {
+                    subject: Id(0),
+                    cases,
+                    default: (Id(1), default_args),
+                    span: 0,
+                }),
+            },
+            Block {
+                tombstone: false,
+                id: Id(1),
+                params: b1_params,
+                instructions: vec![],
+                term: Some(Terminator::Return {
+                    value: Some(Id(2)),
+                    span: 0,
+                }),
+            },
+        ];
+
+        let ops = compile_one(fun);
+        for (i, op) in ops.iter().enumerate() {
+            if let Op::Jmp { target } = *op {
+                assert_ne!(
+                    usize::from(target),
+                    i + 1,
+                    "switch pad emitted next-instruction jump at pc {i}: {ops:?}"
+                );
+            }
         }
     }
 }

@@ -478,3 +478,34 @@ fn operand_across_or(a:Int b:Bool c:Bool) Bool { (a > 0) == (b | c) }
 testing.assert(operand_across_or(1 false true))
 testing.assert(operand_across_or(0 false false))
 testing.assert(operand_across_or(0 true false) == false)
+
+#! Adjacent moves across a join-block boundary or with a still-live intermediate register:
+#! previously, bytecode peephole `mov_merge` merged `mov r1, r2; mov r3, r1` into `mov r3, r2; nop`,
+#! skipping the second move on jumped paths and leaving the intermediate register uninitialized.
+fn mov_chain_callee(n:Int) Int {
+    match {
+        n <= 0 { 2 }
+        _ { mov_chain_callee(n - 1) + 2 }
+    }
+}
+fn mov_across_join(c:Bool a:Int b:Int) Int {
+    let x = match {
+        c { a }
+        _ { b }
+    }
+    let y = mov_chain_callee(x)
+    x + y + a + b
+}
+testing.assert(mov_across_join(true 10 20) == 62)
+testing.assert(mov_across_join(false 10 20) == 92)
+
+fn mov_live_cast(a:Bool b:Int) Int {
+    let i = a as Int
+    let y = mov_chain_callee(i)
+    match {
+        a { i + y + b }
+        _ { y }
+    }
+}
+testing.assert(mov_live_cast(true 100) == 105)
+testing.assert(mov_live_cast(false 100) == 2)

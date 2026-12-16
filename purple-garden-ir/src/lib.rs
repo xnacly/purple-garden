@@ -869,8 +869,7 @@ impl<A: Allocator> Func<'_, A> {
     /// instruction/terminator in this function and records that:
     /// - `args[i]` would prefer `r_i` (the arg-passing register)
     /// - the result of a `Call`/`Sys` would prefer `r0` (the return
-    ///   register, so the post-call `Mov dst, r0` becomes a self-mov that
-    ///   peephole + `compact_nops` will erase).
+    ///   register, so the post-call `Mov dst, r0` is omitted).
     ///
     /// Soft: the allocator honors the hint only if the preferred register
     /// is free when this interval is allocated. If multiple call sites

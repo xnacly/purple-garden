@@ -14,8 +14,7 @@ io.println(str.concat("Hello" " World"))
 
 - Extremely fast execution with a register-based VM, aggressive compile-time
   optimisations enabled by SSA IR and hardware near bytecode design, see the
-  [ir](./purple-garden-opt/src/ir) and
-  [opt](./purple-garden-opt/src/bc) modules
+  [opt](./purple-garden-opt/src/ir) module
 - JIT compilation for the whole input by default (can be disabled with `--no-jit`)
 - Embeddable with 0 friction for Rust interop; see the example below and
   [help/embed](./help/embed.md) for the complete API.

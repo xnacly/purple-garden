@@ -249,11 +249,6 @@ fn pipeline<A: Pages + Clone>(
         write_perf_map(cc.native_code.as_deref().unwrap_or_default())?;
     }
 
-    if conf.opt >= 1 {
-        purple_garden_opt::bc(&mut cc.buf);
-        cc.compact_nops();
-    }
-
     let function_table = if conf.backtrace {
         cc.function_table()
     } else {

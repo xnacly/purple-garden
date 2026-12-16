@@ -6,7 +6,6 @@
 frontend -> IR -> opt::ir         per function
                -> dce_functions   whole program, only for programs run from the interpeters binary
                -> bc::Cc          bytecode, functions compiled natively by the jit
-               -> opt::bc         peephole over the bytecode, then Cc::compact_nops
 ```
 
 Optimisations in `opt::ir` make use of the immediate representation having the
@@ -223,12 +222,3 @@ the definitions it read dead too. Keeps `Call`, `Assert` and non `pure` `Sys`.
 Marks every function the entry can't reach as `Func::unused`, so backends dont
 have to waste time lowering them. THis is CLI only, since embedders may call
 any function
-
-## Bytecode peephole: `opt::bc`
-
-become `Nop` so jump targets stay valid, `Cc::compact_nops` removes them after:
-
-- `self_move`: removes `mov rX, rX`
-- `mov_merge`: `mov r8, r0; mov r2, r8` to `mov r2, r0`, a fallback for moves
-  the copy propagation misses between blocks
-- `jmp_next`: removes a `jmp` to the next instruction
