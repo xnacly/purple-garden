@@ -509,3 +509,27 @@ fn mov_live_cast(a:Bool b:Int) Int {
 }
 testing.assert(mov_live_cast(true 100) == 105)
 testing.assert(mov_live_cast(false 100) == 2)
+
+#! A `|` or `&` match condition ends in its own join block, whose params hold the bound values
+#! from then on. The arm still branched with the check's params and entered its body without
+#! remapping, so the body read the condition's join params: wrong values from -O1, a segfault
+#! at -O0.
+fn or_condition(i:Int best:Int) Int {
+    match {
+        i == 3 { best }
+        best == -1 | i < 0 { or_condition(i + 1 i) }
+        _ { or_condition(i + 1 best) }
+    }
+}
+testing.assert(or_condition(0 -1) == 0)
+testing.assert(or_condition(2 -1) == 2)
+
+fn and_condition(i:Int best:Int) Int {
+    match {
+        i == 3 { best }
+        best == -1 & i >= 0 { and_condition(i + 1 i) }
+        _ { and_condition(i + 1 best) }
+    }
+}
+testing.assert(and_condition(0 -1) == 0)
+testing.assert(and_condition(2 -1) == 2)

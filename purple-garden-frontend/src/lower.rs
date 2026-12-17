@@ -1179,11 +1179,12 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 let join = self.new_block();
 
                 // A block only uses its own params, so every check, body and default block
-                // receives each bound value as a fresh param. A check passes its params on both
-                // edges and is restored before lowering the next check, so every block of the
-                // match takes the same number of params in the same order.
+                // receives each bound value as a fresh param. A check passes the values bound
+                // after its condition on both edges and is restored before lowering the next
+                // check, so every block of the match takes the same number of params in the same
+                // order.
                 let mut check_values = self.bound_values();
-                let mut check_args = self.ctx.func.intern_params(check_values.iter().copied());
+                let check_args = self.ctx.func.intern_params(check_values.iter().copied());
                 let mut check_saved = self.save();
                 if cases.is_empty() {
                     self.block_mut(entry).term = Some(Terminator::Jump {
@@ -1196,9 +1197,9 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                 for (i, ((case_tok, condition), body)) in cases.iter().enumerate() {
                     let case_span = case_tok.start;
                     if i != 0 {
-                        check_args = self.enter_block(check_blocks[i], &check_values, None);
+                        let args = self.enter_block(check_blocks[i], &check_values, None);
                         check_values.clear();
-                        check_values.extend_from_slice(self.ctx.func.params(check_args));
+                        check_values.extend_from_slice(self.ctx.func.params(args));
                         check_saved = self.save();
                     }
                     let Some(cond) = self.lower_node(ast, *condition)? else {
@@ -1216,14 +1217,18 @@ impl<'lower, A: Allocator, S: Allocator + Clone, I: Allocator + Clone> Lower<'lo
                     // Lowering an arm may end in a different block than it
                     // started in (a nested match ends in its join block), so
                     // terminators go on the current block, never the entry.
+                    // A condition does too (`|`, `&`, a match), the bound
+                    // values are then that join's params, not the check's.
+                    let cond_values = self.bound_values();
+                    let cond_args = self.ctx.func.intern_params(cond_values.iter().copied());
                     self.block_mut(self.ctx.block).term = Some(Terminator::Branch {
                         cond,
-                        yes: (body_blocks[i], check_args),
-                        no: (no_target, check_args),
+                        yes: (body_blocks[i], cond_args),
+                        no: (no_target, cond_args),
                         span: case_span,
                     });
 
-                    self.enter_block(body_blocks[i], &check_values, None);
+                    self.enter_block(body_blocks[i], &cond_values, None);
                     let value = self.lower_arm(ast, body)?;
                     let args = self.join_args(value);
                     self.block_mut(self.ctx.block).term = Some(Terminator::Jump {
