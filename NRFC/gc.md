@@ -10,6 +10,7 @@ optimises for:
 1. being fast
 2. being out of the way
 3. being simple and optional
+4. being deterministic and predictable
 
 To arrive at these goals, the garbage collector is split into three stages:
 mark (1), sweep (2) and off (3).
@@ -22,7 +23,37 @@ Purple garden targets to be both embedded and also run as an interpreters
 binary, thus it has a unique set of constraints forcing some tradeoffs in the
 architecture and its implementation:
 
-- Gc cant be parallel
-- ...
+- Gc cant be parallel when embedding purple garden
+- Gc may be parallel when using purple garden as a standalone binary
+- Gc stage transitions must be deterministic and not occur on allocation requests
+- Gc probing for state transitions must be explicit and understandable
+    - for instance heap exhaustion: off->mark
+    - or mark stage finished: mark->sweep
+    - or sweep stage finished: sweep->off
 
-<!-- TODO: list the rest here -->
+## Modeling the garbage collection stage transitions
+
+Since the constraints lay out the requirement for the explict nature of the gc
+stage transitioning, I introduce the `gc.probe` instruction, which models the
+gc trigger by naming its side effect.
+
+```llvm
+%v0:Void = gc.probe 
+```
+
+This may feel very unintuitive, since garbage collection stage transitions are
+commonly triggered on allocation requests and them exceeding the configured
+heap exhaustion limit.
+
+This instruction may include meta data in the future, for instance:
+
+- allocated registers in scope
+- allocated stack slots in scope
+
+Prior art does include the LuaJIT GC and the `test_heap` BEAM instruction.
+
+### Reducing/Reordering stage transitions
+
+The issue with this design is threefold, 
+
+## Parallelism
