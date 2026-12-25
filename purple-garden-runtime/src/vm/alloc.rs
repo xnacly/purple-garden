@@ -5,10 +5,6 @@ use crate::{IntoVm, PgType, Type, Value, gc::AllocType, string};
 use super::Vm;
 
 impl Vm<'_> {
-    pub(super) fn collect(&mut self) {
-        self.gc.collect();
-    }
-
     pub fn try_alloc(
         &mut self,
         alloc_type: AllocType,

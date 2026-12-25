@@ -236,7 +236,7 @@ impl super::Op {
                     crate::op::Op::Halt | crate::op::Op::Nop => 0,
 
                     // r
-                    crate::op::Op::Ret { src: a } => {
+                    crate::op::Op::Ret { src: a } | crate::op::Op::Probe { live_regs: a } => {
                         encode_packed!(r, a)
                     }
 

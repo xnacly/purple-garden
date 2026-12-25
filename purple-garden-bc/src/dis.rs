@@ -381,6 +381,7 @@ impl<'dis, S: std::alloc::Allocator + Clone, A: std::alloc::Allocator + Clone>
                 }
                 Op::Nop => "nop".into(),
                 Op::Meta { slots, argc } => format!("meta slots={slots} argc={argc}"),
+                Op::Probe { live_regs } => format!("probe live_regs={live_regs}"),
             }
         };
 

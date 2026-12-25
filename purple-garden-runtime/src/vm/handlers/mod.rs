@@ -92,6 +92,7 @@ impl<const B: bool> Handlers<B> {
             Tag::Halt => halt::<B>,
             Tag::Nop => nop::<B>,
             Tag::Meta => halt::<B>,
+            Tag::Probe => probe::<B>,
         }
     }
 }
@@ -163,6 +164,22 @@ pub(super) unsafe fn enter<const B: bool>(
         let pc = (Handlers::<B>::TABLE[op.tag() as usize])(vm, code, pc, op, regs);
         (*vm).pending_trap.take().map_or(Ok(pc), Err)
     }
+}
+
+unsafe fn probe<const B: bool>(
+    vm: V,
+    code: *const Packed,
+    pc: usize,
+    _op: Packed,
+    regs: R,
+) -> usize {
+    unsafe {
+        // TODO: replace collect with try_collect using some garbage collection specifc heuristic,
+        // specifically (x as impl Gc).{should_collect, try_collect}()
+        (*vm).gc.collect();
+    }
+
+    unsafe { next!(vm, regs, code, pc.wrapping_add(1)) }
 }
 
 unsafe fn ret<const B: bool>(vm: V, code: *const Packed, _pc: usize, op: Packed, regs: R) -> usize {

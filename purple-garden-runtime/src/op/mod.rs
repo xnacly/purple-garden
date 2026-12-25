@@ -391,6 +391,10 @@ ops! {
         slots: u8,
         argc: u8,
     },
+    /// Probing for a possible start of a gc cycle
+    Probe {
+        live_regs: u8,
+    }
 }
 
 /// Args an [`Op::TailWin`] copies at most.

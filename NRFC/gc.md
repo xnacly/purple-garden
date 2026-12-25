@@ -36,7 +36,7 @@ stage transitioning, I introduce the `probe` instruction, which models the
 gc trigger by naming its side effect.
 
 ```llvm
-%v0:Void = gc.probe 
+%v0:Void = probe 
 ```
 
 This may feel very unintuitive, since garbage collection stage transitions are
@@ -92,3 +92,14 @@ created before said stage. Thus there are no write barriers
 necessary and only the roots change.
 
 This enables (at least) concurrent marking :)
+
+## The gc trait
+
+```rust
+trait Gc<A = PageAlloc> {
+    fn try_alloc(&self) -> Result<NonNull<const *u8>, GcError>
+    fn should_collect(&self) -> bool
+    fn try_collect(&self) -> Result<(), GcError>
+}
+```
+

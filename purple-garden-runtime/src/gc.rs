@@ -139,6 +139,8 @@ struct Page {
     len: usize,
 }
 
+// TODO: replace Gc with a trait, implementing it is of concern of NRFC/gc.md, designing it, as well
+
 /// Heap of the VM, its pages come from `A` and go back to it on drop.
 pub struct Gc<A: Allocator = PageAlloc> {
     pages: Vec<Page>,
