@@ -765,7 +765,6 @@ fn compile<'i, A: Allocator + Clone + 'i>(
     let (vm, syscalls, _debug, entry_native_idx) = cc.finalize(
         VmConfig {
             backtrace: config.backtrace,
-            no_gc: config.no_gc,
             stack_size: config.stack_size,
         },
         alloc,

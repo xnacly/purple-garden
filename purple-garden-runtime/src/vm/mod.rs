@@ -16,8 +16,6 @@ pub(crate) mod handlers;
 
 pub use config::VmConfig;
 
-type CollectFn<'vm> = fn(&mut Vm<'vm>);
-
 /// Lies directly above its function's slots.
 #[derive(Debug, Clone, Copy)]
 pub struct CallFrame {
@@ -123,8 +121,6 @@ pub struct Vm<'vm> {
     /// Slot 0 of the current function, see [`Op::LoadSlot`](crate::op::Op::LoadSlot). Slots grow
     /// down from the end of [`Vm::run_in`]'s stack towards the register windows growing up.
     floor: *mut Value,
-    /// Called when allocation wants to run a collection pass.
-    collect_fn: CollectFn<'vm>,
 }
 
 impl Vm<'static> {
@@ -138,12 +134,6 @@ impl<'vm> Vm<'vm> {
     /// The GC takes its pages from `alloc`.
     #[must_use]
     pub fn new_in(config: VmConfig, alloc: impl Allocator + 'vm) -> Self {
-        let collect = if config.no_gc {
-            Self::collect_noop
-        } else {
-            Self::collect
-        };
-
         let mut vm = Self {
             r: [const { Value(0) }; REGISTER_COUNT],
             window: RESTING,
@@ -167,7 +157,6 @@ impl<'vm> Vm<'vm> {
             config,
             syscalls: std::ptr::null(),
             floor: std::ptr::null_mut(),
-            collect_fn: collect,
         };
         vm.void_err = vm.result_box(0, Value::UNDEF);
         vm

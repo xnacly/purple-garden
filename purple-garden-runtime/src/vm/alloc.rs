@@ -9,8 +9,6 @@ impl Vm<'_> {
         self.gc.collect();
     }
 
-    pub(super) fn collect_noop(&mut self) {}
-
     pub fn try_alloc(
         &mut self,
         alloc_type: AllocType,
@@ -29,15 +27,6 @@ impl Vm<'_> {
         alloc_type: AllocType,
         layout: Layout,
     ) -> Option<std::ptr::NonNull<u8>> {
-        // TODO: should we collect here? Maybe? Id rather we do stop the world at some other point
-        // than when allocating? Maybe even out of thread if --concurrect-gc=default true is
-        // enabled? Off by default for embedding api?
-        (self.collect_fn)(self);
-
-        if let Some(ptr) = self.gc.alloc_fast(alloc_type, layout) {
-            return Some(ptr);
-        }
-
         self.gc.grow(layout).ok()?;
         self.gc.alloc_fast(alloc_type, layout)
     }

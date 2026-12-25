@@ -92,4 +92,3 @@ created before said stage. Thus there are no write barriers
 necessary and only the roots change.
 
 This enables (at least) concurrent marking :)
-

@@ -268,7 +268,6 @@ fn pipeline<A: Pages + Clone>(
     let (mut vm, syscalls, debug, entry_native_idx) = cc.finalize(
         VmConfig {
             backtrace: conf.backtrace,
-            no_gc: conf.no_gc,
             stack_size: conf.stack_size,
         },
         allocs.run,
